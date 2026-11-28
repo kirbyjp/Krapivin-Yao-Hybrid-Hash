@@ -2,18 +2,19 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>RTOA v0.23 - 7-Variant Hybrid Hash Suite (foldhash + SIMD128 WASM)</title>
+    <title>RTOA v0.24 - DDoS / Skew / 7-Variant Hybrid Hash Suite</title>
     <style>
         * { box-sizing: border-box; }
         body { font-family: 'Courier New', monospace; background: #050505; color: #0f0; padding: 20px; font-size: 12px; margin: 0; }
         h1 { margin: 0 0 12px 0; font-size: 1.35em; letter-spacing: 0.5px; }
         .grid-top { display: grid; grid-template-columns: 1.3fr 1fr; gap: 14px; margin-bottom: 14px; }
         .panel { background: #0d0d0d; border: 1px solid #0f0; padding: 12px; }
-        .panel-title { font-weight: bold; color: #8f8; margin-bottom: 8px; text-transform: uppercase; font-size: 11px; display: flex; justify-content: space-between; align-items: center; }
-        textarea { width: 100%; height: 240px; background: #000; color: #0f0; border: 1px solid #2b2b2b; font-family: monospace; padding: 8px; font-size: 11px; resize: vertical; }
-        .thread-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
-        .mode-btn { padding: 6px 10px; background: #141414; color: #8f8; border: 1px solid #333; cursor: pointer; font-family: inherit; font-size: 11px; }
-        .mode-btn.active { background: #0f0; color: #000; font-weight: bold; border-color: #0f0; }
+        .panel-title { font-weight: bold; color: #8f8; margin-bottom: 8px; text-transform: uppercase; font-size: 11px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+        textarea { width: 100%; height: 255px; background: #000; color: #0f0; border: 1px solid #2b2b2b; font-family: monospace; padding: 8px; font-size: 11px; resize: vertical; }
+        .thread-bar, .preset-bar { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+        .mode-btn, .preset-btn { padding: 5px 9px; background: #141414; color: #8f8; border: 1px solid #333; cursor: pointer; font-family: inherit; font-size: 11px; }
+        .mode-btn.active, .preset-btn.active { background: #0f0; color: #000; font-weight: bold; border-color: #0f0; }
+        .preset-btn:hover { border-color: #0f0; }
         .expert-input { width: 58px; background: #000; color: #0f0; border: 1px solid #0f0; padding: 4px; font-family: inherit; text-align: center; }
         .run-btn { width: 100%; padding: 12px; background: #0f0; color: #000; font-weight: bold; border: none; cursor: pointer; font-size: 1.05em; font-family: inherit; margin-top: 8px; }
         .run-btn:disabled { background: #040; color: #0a0; cursor: wait; }
@@ -49,7 +50,7 @@
 </head>
 <body>
 
-<h1>RTOA v0.23: 7-Variant Hybrid Hash Suite (opthash + SwissTable + Robin Hood + RTOA Shield)</h1>
+<h1>RTOA v0.24: DDoS / Skew / Anti-Mice 7-Variant Hybrid Hash Suite (SIMD128 WASM)</h1>
 
 <div class="grid-top">
     <div class="panel">
@@ -99,12 +100,12 @@
                 <th class="hint-th" title="Human-readable name of the benchmark configuration (Standalone Control vs. RTOA-Shielded Engine).">Variant Label</th>
                 <th class="hint-th" title="Underlying Rust/WASM execution mode: PURE_ELASTIC, PURE_FUNNEL, PURE_SWISSTABLE, PURE_ROBIN_HOOD, PURE_RTOA, HYBRID_ELASTIC, or HYBRID_FUNNEL.">Engine Mode</th>
                 <th class="hint-th" title="Median (50th percentile) lookup latency in microseconds across all trial batches. Lower is better.">Med (μs)</th>
-                <th class="hint-th" title="99th percentile tail latency in microseconds—measures worst-case lookup spikes under churn. Lower is better.">P99 (μs)</th>
+                <th class="hint-th" title="99th percentile tail latency in microseconds—measures worst-case lookup spikes under churn/DDoS. Lower is better.">P99 (μs)</th>
                 <th class="hint-th" title="Standard deviation of batch lookup latencies in microseconds—lower indicates steadier timing.">StdDev</th>
                 <th class="hint-th" title="Average Tier-1 AIMD dynamic search window size (slots); 0.00 for standalone controls without a Tier-1 shield.">Avg Window</th>
-                <th class="hint-th" title="Tier-1 64-byte L1 cache-line boundary crossings per 1,000 probes (idx >> 4). Lower means tighter L1 locality.">X-ing/1k</th>
+                <th class="hint-th" title="Tier-1 64-byte L1 cache-line boundary crossings per 1,000 probes (idx >> 4); 0.00 indicates Tier-1 is bypassed.">X-ing/1k</th>
                 <th class="hint-th" title="Average entries stored in Tier-2 (or total active table entries in PURE_* standalone control modes).">Avg T2 Size</th>
-                <th class="hint-th" title="Total hot keys promoted from Tier-2 back into vacated Tier-1 slots via Economic Repatriation (VACUUM).">Healed</th>
+                <th class="hint-th" title="Total hot keys promoted from Tier-2 into Tier-1 via zero-scan Economic Repatriation (VACUUM).">Healed</th>
                 <th class="hint-th" title="Last 6 digits of the deterministic 64-bit cumulative lookup checksum (full checksum is saved in JSON).">Check</th>
             </tr>
         </thead>
@@ -115,8 +116,16 @@
 <div class="dual-json">
     <div class="panel">
         <div class="panel-title">
-            <span>JSON Input — Experiment Config</span>
-            <button class="mini-btn" onclick="resetDefaultSpec()">Reset 7-Variant Spec</button>
+            <span>JSON Input — Pager-Nightmare Presets & Config</span>
+            <span id="preset-badge" style="color:#0f0;">Preset: BASELINE</span>
+        </div>
+        <div class="preset-bar">
+            <button class="preset-btn active" id="pre-BASELINE" onclick="applyPreset('BASELINE')">Baseline (Uniform)</button>
+            <button class="preset-btn" id="pre-ELEPHANT" onclick="applyPreset('ELEPHANT')">🔥 Elephant Skew</button>
+            <button class="preset-btn" id="pre-SYN_FLOOD" onclick="applyPreset('SYN_FLOOD')">🌊 SYN Water-Torture</button>
+            <button class="preset-btn" id="pre-AMP_BURST" onclick="applyPreset('AMP_BURST')">⚡ DNS Amp Burst</button>
+            <button class="preset-btn" id="pre-COLLISION" onclick="applyPreset('COLLISION')">🧀 Collision Storm</button>
+            <button class="preset-btn" id="pre-MELTDOWN" onclick="applyPreset('MELTDOWN')">💀 99.9% Meltdown</button>
         </div>
         <textarea id="json-config"></textarea>
     </div>
@@ -173,7 +182,7 @@
         const wMin = variant.WINDOW_MIN ?? 2;
         const wMax = variant.WINDOW_MAX ?? 16;
 
-        const ctx = wasm.bench_new(
+        const ctx = wasm.bench_new_v24(
             modeId,
             global.SIZE >>> 0,
             global.LOAD,
@@ -181,7 +190,14 @@
             wMax >>> 0,
             policyId >>> 0,
             trialSeed >>> 0,
-            global.BATCH_SIZE >>> 0
+            global.BATCH_SIZE >>> 0,
+            global.HOT_KEY_PCT ?? 0.0,
+            global.HOT_TRAFFIC_PCT ?? 0.0,
+            global.MISS_RATIO ?? 0.0,
+            global.CLUSTER_PCT ?? 0.10,
+            (global.INSERT_WINDOW ?? 0) >>> 0,
+            global.T2_ADMIT_ONLY ? 1 : 0,
+            (global.PROMOTE_HOT ?? 4) >>> 0
         );
 
         try {
@@ -230,184 +246,11 @@
         }
     }
 
-    async function runJsFormulaTrial(task, wid) {
-        const { variant, global, trialSeed } = task;
-        const SIZE = global.SIZE;
-        const lot = new Int32Array(SIZE);
-        const engine = (variant.TIER2_ENGINE || "JS_MAP").toUpperCase();
-        const useWasmT2 = (engine === "ELASTIC" || engine === "FUNNEL");
-
-        let wasm = null, t2Ptr = 0, vault = null;
-        if (useWasmT2) {
-            wasm = await ensureWasm(task.wasmModule, task.wasmBytes);
-            t2Ptr = wasm.tier2_new(engine === "FUNNEL" ? 1 : 0, Math.max(64, Math.floor(SIZE * 0.1)));
-        } else {
-            vault = new Map();
-        }
-
-        try {
-            const policyFn = new Function('w', 'success', 'fail', 'depth', 'success_count', 'fail_count', 'avg_depth', 'vacuum',
-                `return Math.max(${variant.WINDOW_MIN}, Math.min(${variant.WINDOW_MAX}, Math.round(${variant.WINDOW_FORMULA})));`);
-
-            let w = variant.WINDOW_MIN || 16;
-            let success_count = 0, fail_count = 0;
-            let total_depth = 0, successful_probes = 0;
-            let window_sum = 0, total_ops = 0;
-            let t2_len_sum = 0, t2_len_samples = 0;
-
-            let a = trialSeed >>> 0;
-            const rand = () => {
-                a = (a + 0x6D2B79F5) | 0;
-                let t = Math.imul(a ^ (a >>> 15), a | 1);
-                t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-                return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-            };
-            const getHash = (k) => (k % 10 === 0) ? (k % 100) % SIZE : (k * 1337) % SIZE;
-
-            const fillCount = Math.floor(SIZE * global.LOAD);
-            const keys = [];
-            for (let i = 1; i <= fillCount; i++) {
-                keys.push(i);
-                const p = getHash(i);
-                let found = false;
-                for (let s = 0; s < w; s++) {
-                    if (lot[(p + s) % SIZE] === 0) { lot[(p + s) % SIZE] = i; found = true; break; }
-                }
-                if (!found) {
-                    if (useWasmT2) wasm.tier2_insert(t2Ptr, i >>> 0, p >>> 0);
-                    else vault.set(i, { hash: p, hot: 0 });
-                }
-            }
-
-            const iterations = Math.floor(global.STEADY_OPS / global.BATCH_SIZE);
-            const samples = [];
-            let lineCrossings = 0, probes = 0, healed = 0, checksum = 0n, pendingOps = 0;
-
-            for (let b = 0; b < iterations; b++) {
-                const baseNew = 5000000 + b * global.CHURN;
-                for (let c = 0; c < global.CHURN; c++) {
-                    const idx = Math.floor(rand() * keys.length);
-                    const oldK = keys[idx];
-                    const newK = baseNew + c;
-                    const pOld = getHash(oldK);
-                    for (let s = 0; s < variant.WINDOW_MAX; s++) {
-                        if (lot[(pOld + s) % SIZE] === oldK) { lot[(pOld + s) % SIZE] = 0; break; }
-                    }
-                    if (useWasmT2) wasm.tier2_remove(t2Ptr, oldK >>> 0);
-                    else vault.delete(oldK);
-
-                    const pn = getHash(newK);
-                    let fn = false;
-                    for (let s = 0; s < w; s++) {
-                        if (lot[(pn + s) % SIZE] === 0) { lot[(pn + s) % SIZE] = newK; fn = true; break; }
-                    }
-                    if (!fn) {
-                        if (useWasmT2) wasm.tier2_insert(t2Ptr, newK >>> 0, pn >>> 0);
-                        else vault.set(newK, { hash: pn, hot: 0 });
-                    }
-                    keys[idx] = newK;
-                }
-
-                if (global.VACUUM) {
-                    if (useWasmT2) {
-                        const hotCount = wasm.tier2_scan_hot(t2Ptr, 4);
-                        if (hotCount > 0) {
-                            const ptr = wasm.tier2_scratch_ptr(t2Ptr);
-                            const candidates = new Uint32Array(wasm.memory.buffer, ptr, hotCount * 2).slice();
-                            for (let i = 0; i < hotCount; i++) {
-                                const vk = candidates[i * 2];
-                                const vHash = candidates[i * 2 + 1];
-                                for (let s = 0; s < w; s++) {
-                                    if (lot[(vHash + s) % SIZE] === 0) {
-                                        lot[(vHash + s) % SIZE] = vk;
-                                        wasm.tier2_remove(t2Ptr, vk);
-                                        healed++;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        for (let [vk, obj] of vault.entries()) {
-                            if (obj.hot >= 4) {
-                                for (let s = 0; s < w; s++) {
-                                    if (lot[(obj.hash + s) % SIZE] === 0) {
-                                        lot[(obj.hash + s) % SIZE] = vk;
-                                        vault.delete(vk);
-                                        healed++;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                const batch = new Array(global.BATCH_SIZE);
-                for (let i = 0; i < global.BATCH_SIZE; i++) batch[i] = keys[Math.floor(rand() * keys.length)];
-
-                const t2LenCached = useWasmT2 ? wasm.tier2_len(t2Ptr) : vault.size;
-                const vacuum = t2LenCached / fillCount;
-                t2_len_sum += t2LenCached;
-                t2_len_samples++;
-
-                const t0 = performance.now();
-                for (let i = 0; i < batch.length; i++) {
-                    const k = batch[i];
-                    const p = getHash(k);
-                    let found = false, depth = 0;
-                    const startLine = p >> 4;
-                    for (let s = 0; s < w; s++) {
-                        probes++;
-                        depth = s + 1;
-                        const slot = (p + s) % SIZE;
-                        if ((slot >> 4) !== startLine) lineCrossings++;
-                        if (lot[slot] === k) { found = true; break; }
-                    }
-                    const success = found && depth <= 2;
-                    const fail = !found;
-                    if (found) {
-                        successful_probes++; total_depth += depth; success_count++; fail_count = 0;
-                    } else {
-                        fail_count++; success_count = 0;
-                        if (useWasmT2) wasm.tier2_bump_hot(t2Ptr, k >>> 0);
-                        else { const ve = vault.get(k); if (ve) ve.hot++; }
-                    }
-                    const avg_depth = successful_probes > 0 ? total_depth / successful_probes : 1;
-                    w = policyFn(w, success, fail, depth, success_count, fail_count, avg_depth, vacuum);
-                    window_sum += w;
-                    total_ops++;
-                    checksum = ((checksum * 31n) + BigInt(k)) & ((1n << 64n) - 1n);
-                }
-                samples.push((performance.now() - t0) / global.BATCH_SIZE);
-                pendingOps += global.BATCH_SIZE;
-
-                if (b % 10 === 9 || b === iterations - 1) {
-                    self.postMessage({ type: "PING", wid, pct: Math.round(((b + 1) / iterations) * 100), opsDelta: pendingOps });
-                    pendingOps = 0;
-                }
-            }
-
-            return {
-                samples, probes, lineCrossings, healed,
-                avgW: window_sum / total_ops,
-                avgT2: t2_len_sum / Math.max(1, t2_len_samples),
-                checksum: checksum.toString(),
-                sink: 0
-            };
-        } finally {
-            if (useWasmT2 && wasm && t2Ptr) wasm.tier2_free(t2Ptr);
-        }
-    }
-
     self.onmessage = async function(e) {
         const msg = e.data;
         if (msg.type !== "RUN_TASK") return;
         try {
-            const execMode = (msg.task.variant.EXEC_MODE || "RUST_WASM").toUpperCase();
-            const result = execMode === "JS_FORMULA"
-                ? await runJsFormulaTrial(msg.task, msg.wid)
-                : await runRustWasmTrial(msg.task, msg.wid);
+            const result = await runRustWasmTrial(msg.task, msg.wid);
             self.postMessage({
                 type: "DONE",
                 wid: msg.wid,
@@ -428,80 +271,79 @@ const OPTHASH_WASM_BASE64 = `AGFzbQEAAAABwgIoYAJ/fwBgA39/fwF/YAJ/fwF/YAN/f38AYAN
 let cachedWasmBytes = null;
 let cachedWasmModule = null;
 let threadMode = "PERF";
+let activePreset = "BASELINE";
 let lastProofJson = "";
 let lastCompactJson = "";
 const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
 
-const DEFAULT_SPEC = {
-    "VARIANTS": [
-        {
-            "label": "PURE_ELASTIC (opthash Control)",
-            "MODE": "PURE_ELASTIC",
-            "EXEC_MODE": "RUST_WASM",
-            "RTOA_POLICY": "FIXED",
-            "WINDOW_MIN": 0,
-            "WINDOW_MAX": 0
-        },
-        {
-            "label": "PURE_FUNNEL (opthash Control)",
-            "MODE": "PURE_FUNNEL",
-            "EXEC_MODE": "RUST_WASM",
-            "RTOA_POLICY": "FIXED",
-            "WINDOW_MIN": 0,
-            "WINDOW_MAX": 0
-        },
-        {
-            "label": "PURE_SWISSTABLE (hashbrown + foldhash)",
-            "MODE": "PURE_SWISSTABLE",
-            "EXEC_MODE": "RUST_WASM",
-            "RTOA_POLICY": "FIXED",
-            "WINDOW_MIN": 0,
-            "WINDOW_MAX": 0
-        },
-        {
-            "label": "PURE_ROBIN_HOOD (foldhash Reordering)",
-            "MODE": "PURE_ROBIN_HOOD",
-            "EXEC_MODE": "RUST_WASM",
-            "RTOA_POLICY": "FIXED",
-            "WINDOW_MIN": 0,
-            "WINDOW_MAX": 0
-        },
-        {
-            "label": "PURE_RTOA (L1 64B + hashbrown T2)",
-            "MODE": "PURE_RTOA",
-            "EXEC_MODE": "RUST_WASM",
-            "RTOA_POLICY": "AIMD",
-            "WINDOW_MIN": 2,
-            "WINDOW_MAX": 16
-        },
-        {
-            "label": "HYBRID_ELASTIC (L1 64B + opthash Elastic T2)",
-            "MODE": "HYBRID_ELASTIC",
-            "EXEC_MODE": "RUST_WASM",
-            "RTOA_POLICY": "AIMD",
-            "WINDOW_MIN": 2,
-            "WINDOW_MAX": 16
-        },
-        {
-            "label": "HYBRID_FUNNEL (L1 64B + opthash Funnel T2)",
-            "MODE": "HYBRID_FUNNEL",
-            "EXEC_MODE": "RUST_WASM",
-            "RTOA_POLICY": "AIMD",
-            "WINDOW_MIN": 2,
-            "WINDOW_MAX": 16
-        }
-    ],
-    "GLOBAL_SETTINGS": {
-        "SIZE": 131072,
-        "LOAD": 0.95,
-        "TRIALS": 30,
-        "BATCH_SIZE": 50000,
-        "STEADY_OPS": 2500000,
-        "CHURN": 200,
-        "VACUUM": true,
-        "SEED": 1337
+const BASE_VARIANTS = [
+    { "label": "PURE_ELASTIC (opthash Control)", "MODE": "PURE_ELASTIC", "RTOA_POLICY": "FIXED", "WINDOW_MIN": 0, "WINDOW_MAX": 0 },
+    { "label": "PURE_FUNNEL (opthash Control)", "MODE": "PURE_FUNNEL", "RTOA_POLICY": "FIXED", "WINDOW_MIN": 0, "WINDOW_MAX": 0 },
+    { "label": "PURE_SWISSTABLE (hashbrown + foldhash)", "MODE": "PURE_SWISSTABLE", "RTOA_POLICY": "FIXED", "WINDOW_MIN": 0, "WINDOW_MAX": 0 },
+    { "label": "PURE_ROBIN_HOOD (foldhash Reordering)", "MODE": "PURE_ROBIN_HOOD", "RTOA_POLICY": "FIXED", "WINDOW_MIN": 0, "WINDOW_MAX": 0 },
+    { "label": "PURE_RTOA (L1 64B + hashbrown T2)", "MODE": "PURE_RTOA", "RTOA_POLICY": "AIMD", "WINDOW_MIN": 2, "WINDOW_MAX": 16 },
+    { "label": "HYBRID_ELASTIC (L1 64B + opthash Elastic T2)", "MODE": "HYBRID_ELASTIC", "RTOA_POLICY": "AIMD", "WINDOW_MIN": 2, "WINDOW_MAX": 16 },
+    { "label": "HYBRID_FUNNEL (L1 64B + opthash Funnel T2)", "MODE": "HYBRID_FUNNEL", "RTOA_POLICY": "AIMD", "WINDOW_MIN": 2, "WINDOW_MAX": 16 }
+];
+
+const PRESETS = {
+    BASELINE: {
+        "SIZE": 131072, "LOAD": 0.95, "TRIALS": 30, "BATCH_SIZE": 50000, "STEADY_OPS": 2500000,
+        "CHURN": 200, "VACUUM": true, "SEED": 1337,
+        "HOT_KEY_PCT": 0.0, "HOT_TRAFFIC_PCT": 0.0, "MISS_RATIO": 0.0,
+        "CLUSTER_PCT": 0.10, "INSERT_WINDOW": 0, "T2_ADMIT_ONLY": false, "PROMOTE_HOT": 4
+    },
+    ELEPHANT: {
+        "SIZE": 2097152, "LOAD": 0.97, "TRIALS": 10, "BATCH_SIZE": 50000, "STEADY_OPS": 5000000,
+        "CHURN": 10000, "VACUUM": true, "SEED": 1337,
+        "HOT_KEY_PCT": 0.05, "HOT_TRAFFIC_PCT": 0.90, "MISS_RATIO": 0.0,
+        "CLUSTER_PCT": 0.10, "INSERT_WINDOW": 16, "T2_ADMIT_ONLY": true, "PROMOTE_HOT": 4
+    },
+    SYN_FLOOD: {
+        "SIZE": 2097152, "LOAD": 0.97, "TRIALS": 10, "BATCH_SIZE": 50000, "STEADY_OPS": 5000000,
+        "CHURN": 40000, "VACUUM": true, "SEED": 1337,
+        "HOT_KEY_PCT": 0.05, "HOT_TRAFFIC_PCT": 0.85, "MISS_RATIO": 0.75,
+        "CLUSTER_PCT": 0.10, "INSERT_WINDOW": 16, "T2_ADMIT_ONLY": true, "PROMOTE_HOT": 4
+    },
+    AMP_BURST: {
+        "SIZE": 2097152, "LOAD": 0.98, "TRIALS": 10, "BATCH_SIZE": 50000, "STEADY_OPS": 5000000,
+        "CHURN": 30000, "VACUUM": true, "SEED": 1337,
+        "HOT_KEY_PCT": 0.01, "HOT_TRAFFIC_PCT": 0.80, "MISS_RATIO": 0.20,
+        "CLUSTER_PCT": 0.10, "INSERT_WINDOW": 16, "T2_ADMIT_ONLY": true, "PROMOTE_HOT": 4
+    },
+    COLLISION: {
+        "SIZE": 2097152, "LOAD": 0.97, "TRIALS": 10, "BATCH_SIZE": 50000, "STEADY_OPS": 5000000,
+        "CHURN": 25000, "VACUUM": true, "SEED": 1337,
+        "HOT_KEY_PCT": 0.05, "HOT_TRAFFIC_PCT": 0.80, "MISS_RATIO": 0.10,
+        "CLUSTER_PCT": 0.35, "INSERT_WINDOW": 16, "T2_ADMIT_ONLY": false, "PROMOTE_HOT": 4
+    },
+    MELTDOWN: {
+        "SIZE": 2097152, "LOAD": 0.999, "TRIALS": 10, "BATCH_SIZE": 50000, "STEADY_OPS": 5000000,
+        "CHURN": 25000, "VACUUM": true, "SEED": 1337,
+        "HOT_KEY_PCT": 0.05, "HOT_TRAFFIC_PCT": 0.85, "MISS_RATIO": 0.30,
+        "CLUSTER_PCT": 0.15, "INSERT_WINDOW": 16, "T2_ADMIT_ONLY": true, "PROMOTE_HOT": 4
     }
 };
+
+function applyPreset(name) {
+    activePreset = name;
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    const btn = document.getElementById(`pre-${name}`);
+    if (btn) btn.classList.add('active');
+    document.getElementById('preset-badge').innerText = `Preset: ${name}`;
+
+    let currentVariants = BASE_VARIANTS;
+    try {
+        const parsed = JSON.parse(document.getElementById('json-config').value);
+        if (Array.isArray(parsed.VARIANTS) && parsed.VARIANTS.length > 0) currentVariants = parsed.VARIANTS;
+    } catch (_) {}
+
+    document.getElementById('json-config').value = JSON.stringify({
+        VARIANTS: currentVariants,
+        GLOBAL_SETTINGS: PRESETS[name]
+    }, null, 4);
+    log(`Loaded preset: ${name}`);
+}
 
 function activeCores() {
     if (threadMode === "PERF") return hwCores;
@@ -542,10 +384,6 @@ function log(msg) {
     const ts = new Date().toTimeString().slice(0, 8);
     l.innerText += `[${ts}] ${msg}\n`;
     l.scrollTop = l.scrollHeight;
-}
-
-function resetDefaultSpec() {
-    document.getElementById('json-config').value = JSON.stringify(DEFAULT_SPEC, null, 4);
 }
 
 function base64ToUint8Array(base64) {
@@ -604,25 +442,17 @@ async function runPolicyLab() {
 
     const poolSize = activeCores();
     buildWorkerBars(poolSize);
-    log(`Suite ignited (${spec.VARIANTS.length} variants × ${spec.GLOBAL_SETTINGS.TRIALS} trials across ${poolSize} workers).`);
+    log(`Suite ignited [${activePreset}] (${spec.VARIANTS.length} variants × ${spec.GLOBAL_SETTINGS.TRIALS} trials across ${poolSize} workers).`);
 
-    let wasmAssets = { wasmModule: null, wasmBytes: null };
-    const needsWasm = spec.VARIANTS.some(v => {
-        const exec = (v.EXEC_MODE || "RUST_WASM").toUpperCase();
-        const t2 = (v.TIER2_ENGINE || "JS_MAP").toUpperCase();
-        return exec !== "JS_FORMULA" || t2 === "ELASTIC" || t2 === "FUNNEL";
-    });
-
-    if (needsWasm) {
-        try {
-            wasmAssets = await getWasmAssets();
-            log(`WASM SIMD128 module ready (${(wasmAssets.wasmBytes.byteLength / 1024).toFixed(1)} KiB).`);
-        } catch (err) {
-            log("ERROR: " + err.message);
-            btn.disabled = false;
-            txt.innerText = "WASM NOT LOADED";
-            return;
-        }
+    let wasmAssets;
+    try {
+        wasmAssets = await getWasmAssets();
+        log(`WASM SIMD128 module ready (${(wasmAssets.wasmBytes.byteLength / 1024).toFixed(1)} KiB).`);
+    } catch (err) {
+        log("ERROR: " + err.message);
+        btn.disabled = false;
+        txt.innerText = "WASM NOT LOADED";
+        return;
     }
 
     const tasks = [];
@@ -737,13 +567,10 @@ async function runPolicyLab() {
         const medMs = b.samples[Math.floor(b.samples.length * 0.5)];
         const p99Ms = b.samples[Math.floor(b.samples.length * 0.99)];
         const lastCheck = b.checksums[trials - 1] || "";
-        const modeLabel = (v.EXEC_MODE || "RUST_WASM").toUpperCase() === "JS_FORMULA"
-            ? `JS_FORMULA (${(v.TIER2_ENGINE || "JS_MAP").toUpperCase()})`
-            : (v.MODE || "PURE_RTOA").toUpperCase();
 
         return {
             label: v.label,
-            mode: modeLabel,
+            mode: (v.MODE || "PURE_RTOA").toUpperCase(),
             med_us: +(medMs * 1000).toFixed(4),
             p99_us: +(p99Ms * 1000).toFixed(4),
             std_us: +(std * 1000).toFixed(4),
@@ -776,17 +603,20 @@ async function runPolicyLab() {
     const pe = findMode("PURE_ELASTIC"), he = findMode("HYBRID_ELASTIC");
     const pf = findMode("PURE_FUNNEL"), hf = findMode("HYBRID_FUNNEL");
     const ps = findMode("PURE_SWISSTABLE"), pr = findMode("PURE_RTOA");
+    const prh = findMode("PURE_ROBIN_HOOD");
     const pct = (base, target) => +(((base - target) / base) * 100).toFixed(2);
     const deltas = {};
     if (pe && he) deltas.hybridElasticVsPureElastic = { medSpeedupPct: pct(pe.med_us, he.med_us), p99SpeedupPct: pct(pe.p99_us, he.p99_us) };
     if (pf && hf) deltas.hybridFunnelVsPureFunnel = { medSpeedupPct: pct(pf.med_us, hf.med_us), p99SpeedupPct: pct(pf.p99_us, hf.p99_us) };
     if (ps && pr) deltas.pureRtoaVsPureSwisstable = { medSpeedupPct: pct(ps.med_us, pr.med_us), p99SpeedupPct: pct(ps.p99_us, pr.p99_us) };
+    if (prh && pr) deltas.pureRtoaVsPureRobinHood = { medSpeedupPct: pct(prh.med_us, pr.med_us), p99SpeedupPct: pct(prh.p99_us, pr.p99_us) };
     if (ps && he) deltas.hybridElasticVsPureSwisstable = { medSpeedupPct: pct(ps.med_us, he.med_us), p99SpeedupPct: pct(ps.p99_us, he.p99_us) };
     if (ps && hf) deltas.hybridFunnelVsPureSwisstable = { medSpeedupPct: pct(ps.med_us, hf.med_us), p99SpeedupPct: pct(ps.p99_us, hf.p99_us) };
 
     const proof = {
         suite: "RTOA Hybrid Hash Suite",
-        version: "0.23",
+        version: "0.24",
+        preset: activePreset,
         timestamp: new Date().toISOString(),
         environment: {
             userAgent: navigator.userAgent,
@@ -807,7 +637,8 @@ async function runPolicyLab() {
 
     lastProofJson = JSON.stringify(proof, null, 2);
     lastCompactJson = JSON.stringify({
-        v: "0.23",
+        v: "0.24",
+        preset: activePreset,
         workers: `${poolSize}/${hwCores} (${threadMode})`,
         wallSec: +wallSec.toFixed(3),
         mops: +finalMops.toFixed(3),
@@ -822,7 +653,7 @@ async function runPolicyLab() {
 
     btn.disabled = false;
     txt.innerText = "7-VARIANT SUITE COMPLETE";
-    log(`Finished in ${wallSec.toFixed(2)}s (${finalMops.toFixed(2)} MOps/s). JSON Proof Artifact ready.`);
+    log(`Finished [${activePreset}] in ${wallSec.toFixed(2)}s (${finalMops.toFixed(2)} MOps/s). JSON Proof Artifact ready.`);
 }
 
 async function copyCompactJson() {
@@ -843,14 +674,14 @@ function downloadProofJson() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `rtoa_hybrid_v0.23_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+    a.download = `rtoa_hybrid_v0.24_${activePreset.toLowerCase()}_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
     a.click();
     URL.revokeObjectURL(url);
 }
 
-resetDefaultSpec();
+applyPreset('BASELINE');
 updateCoreBadge();
-log("System Ready. 7-Variant Suite loaded.");
+log("System Ready. v0.24 DDoS / Skew Suite loaded.");
 </script>
 </body>
 </html>
