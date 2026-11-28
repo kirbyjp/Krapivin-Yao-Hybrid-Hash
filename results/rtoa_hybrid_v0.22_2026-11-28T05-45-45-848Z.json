@@ -1,0 +1,144 @@
+{
+  "suite": "RTOA Hybrid Hash Suite",
+  "version": "0.22",
+  "timestamp": "2026-11-28T05:43:14.834Z",
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "detectedCores": 8,
+    "activeWorkers": 1,
+    "threadMode": "EXPERT",
+    "wallTimeSec": 61.78,
+    "totalOps": 375000000,
+    "throughputMOpsPerSec": 6.07,
+    "wasmSimd128": true
+  },
+  "globalSettings": {
+    "SIZE": 100000,
+    "LOAD": 0.95,
+    "TRIALS": 30,
+    "BATCH_SIZE": 50000,
+    "STEADY_OPS": 2500000,
+    "CHURN": 2000,
+    "VACUUM": true,
+    "SEED": 1337
+  },
+  "variants": [
+    {
+      "label": "PURE_ELASTIC (opthash Control)",
+      "MODE": "PURE_ELASTIC",
+      "EXEC_MODE": "RUST_WASM",
+      "RTOA_POLICY": "FIXED",
+      "WINDOW_MIN": 0,
+      "WINDOW_MAX": 0
+    },
+    {
+      "label": "PURE_FUNNEL (opthash Control)",
+      "MODE": "PURE_FUNNEL",
+      "EXEC_MODE": "RUST_WASM",
+      "RTOA_POLICY": "FIXED",
+      "WINDOW_MIN": 0,
+      "WINDOW_MAX": 0
+    },
+    {
+      "label": "PURE_RTOA (L1 64B + Std HashMap T2)",
+      "MODE": "PURE_RTOA",
+      "EXEC_MODE": "RUST_WASM",
+      "RTOA_POLICY": "AIMD",
+      "WINDOW_MIN": 2,
+      "WINDOW_MAX": 16
+    },
+    {
+      "label": "HYBRID_ELASTIC (L1 64B + opthash Elastic T2)",
+      "MODE": "HYBRID_ELASTIC",
+      "EXEC_MODE": "RUST_WASM",
+      "RTOA_POLICY": "AIMD",
+      "WINDOW_MIN": 2,
+      "WINDOW_MAX": 16
+    },
+    {
+      "label": "HYBRID_FUNNEL (L1 64B + opthash Funnel T2)",
+      "MODE": "HYBRID_FUNNEL",
+      "EXEC_MODE": "RUST_WASM",
+      "RTOA_POLICY": "AIMD",
+      "WINDOW_MIN": 2,
+      "WINDOW_MAX": 16
+    }
+  ],
+  "abComparisons": {
+    "hybridElasticVsPureElastic": {
+      "medSpeedupPct": 79.41,
+      "p99SpeedupPct": 76.92
+    },
+    "hybridFunnelVsPureFunnel": {
+      "medSpeedupPct": 53.33,
+      "p99SpeedupPct": 48.15
+    }
+  },
+  "results": [
+    {
+      "label": "PURE_ELASTIC (opthash Control)",
+      "mode": "PURE_ELASTIC",
+      "med_us": 0.34,
+      "p99_us": 0.65,
+      "std_us": 0.139,
+      "avgWindow": 0,
+      "crossingsPer1k": 0,
+      "avgT2Size": 95000,
+      "healed": 0,
+      "checksum": "701801",
+      "fullChecksum": "18339452178134701801"
+    },
+    {
+      "label": "PURE_FUNNEL (opthash Control)",
+      "mode": "PURE_FUNNEL",
+      "med_us": 0.12,
+      "p99_us": 0.216,
+      "std_us": 0.034,
+      "avgWindow": 0,
+      "crossingsPer1k": 0,
+      "avgT2Size": 95000,
+      "healed": 0,
+      "checksum": "701801",
+      "fullChecksum": "18339452178134701801"
+    },
+    {
+      "label": "PURE_RTOA (L1 64B + Std HashMap T2)",
+      "mode": "PURE_RTOA",
+      "med_us": 0.048,
+      "p99_us": 0.124,
+      "std_us": 0.0214,
+      "avgWindow": 2.48,
+      "crossingsPer1k": 22.15,
+      "avgT2Size": 18227,
+      "healed": 669212,
+      "checksum": "701801",
+      "fullChecksum": "18339452178134701801"
+    },
+    {
+      "label": "HYBRID_ELASTIC (L1 64B + opthash Elastic T2)",
+      "mode": "HYBRID_ELASTIC",
+      "med_us": 0.07,
+      "p99_us": 0.15,
+      "std_us": 0.0262,
+      "avgWindow": 2.48,
+      "crossingsPer1k": 22.18,
+      "avgT2Size": 18225,
+      "healed": 669276,
+      "checksum": "701801",
+      "fullChecksum": "18339452178134701801"
+    },
+    {
+      "label": "HYBRID_FUNNEL (L1 64B + opthash Funnel T2)",
+      "mode": "HYBRID_FUNNEL",
+      "med_us": 0.056,
+      "p99_us": 0.112,
+      "std_us": 0.0183,
+      "avgWindow": 2.48,
+      "crossingsPer1k": 22.18,
+      "avgT2Size": 18223,
+      "healed": 669669,
+      "checksum": "701801",
+      "fullChecksum": "18339452178134701801"
+    }
+  ]
+}
