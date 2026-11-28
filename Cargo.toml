@@ -8,6 +8,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 opthash = { git = "https://github.com/aaron-ang/opthash-rs" }
+hashbrown = "0.17"
+foldhash = "0.2"
 
 [profile.release]
 opt-level = 3
