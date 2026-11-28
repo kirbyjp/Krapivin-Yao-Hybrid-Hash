@@ -146,7 +146,7 @@ To evaluate RTOA against modern industry-standard SIMD open addressing and class
 | **`HYBRID_ELASTIC`** *(L1 64B + Elastic T2)* | **Yes** — Pairs L1 cache shield with Elastic Hashing stability tier. | **Moderately** — 12–59% speedups over standalone `PURE_ELASTIC`. | Bound by Elastic T2's baseline latency floor on raw nanosecond speed. |
 | **`HYBRID_FUNNEL`** *(L1 64B + Funnel T2)* | **Yes** — Combines T1 cache-line promotion with Funnel T2 overflow. | **Yes (DOMINATES in Tail Latency Control)** — Achieved **#1 lowest P99 tail spike (114 ns)** under 99.9% memory saturation. | Median latency (54 ns) slightly behind `PURE_RTOA` (46 ns). |
 
-#### Run A: Multi-Core L3 Contention (`8/8 PERF`, $2^{17} = 131{,}072$ slots, $\alpha = 0.95$, `CHURN = 200`, `checksum = 181245`)
+### Run A: Multi-Core L3 Contention (`8/8 PERF`, $2^{17} = 131{,}072$ slots, $\alpha = 0.95$, `CHURN = 200`, `checksum = 181245`)
 
 | Variant Label | Median (µs) | P99 (µs) | StdDev | Avg Window | X-ing/1k* | Avg $T_2$ Size | Healed |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -158,7 +158,7 @@ To evaluate RTOA against modern industry-standard SIMD open addressing and class
 | **`HYBRID_ELASTIC`** ($T_1$ + `Elastic`) | **$0.064$** | $0.564$ | $0.1063$ | $2.17$ | $4.11$ | $15{,}488$ | $25{,}941$ |
 | **`HYBRID_FUNNEL`** ($T_1$ + `Funnel`) | **$0.064$** | $0.578$ | $0.0945$ | $2.17$ | $4.11$ | $15{,}488$ | $25{,}945$ |
 
-#### Run B: Isolated Single-Core DRAM & Churn Stress (`1/8 EXPERT`, $2^{21} = 2{,}097{,}152$ slots, $\alpha = 0.97$, `CHURN = 25,000`, `checksum = 639058`)
+### Run B: Isolated Single-Core DRAM & Churn Stress (`1/8 EXPERT`, $2^{21} = 2{,}097{,}152$ slots, $\alpha = 0.97$, `CHURN = 25,000`, `checksum = 639058`)
 
 | Variant Label | Median (µs) | P99 (µs) | StdDev | Avg Window | X-ing/1k* | Avg $T_2$ Size | Healed |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -172,11 +172,41 @@ To evaluate RTOA against modern industry-standard SIMD open addressing and class
 
 *\*Note on `Avg Window = 0.00` and `X-ing/1k = 0.00` for `PURE_*` rows: `X-ing/1k` instruments boundary crossings inside Tier-1 `lot` (`idx >> 4`). Standalone `PURE_*` controls bypass `lot` completely and do not expose internal cache-line crossing counts from external crates; `0.00` indicates Tier-1 is bypassed rather than zero physical cache crossings.*
 
-### 6.4 Why the Observed Speedups, Ties, and Trade-offs Occur
+### 6.5 Why the Observed Speedups, Ties, and Trade-offs Occur
 1. **Why RTOA Accelerates `opthash-rs` by $60\%\text{–}77\%$:** Standalone `Elastic` and `Funnel` guarantee strong static probe bounds at high load, but each lookup computes a full `foldhash` mix and traverses level/bucket structures across cache lines ($240\text{–}284\,\text{ns}$). Placing RTOA's $T_1$ shield in front resolves $\sim 80\%\text{–}87\%$ of queries inside a single 64-byte cache line (`Avg Window` $2.17\text{–}2.39$), cutting median latency to **$64\text{–}96\,\text{ns}$** and P99 by **$43\%\text{–}54\%$**.
 2. **Why `PURE_RTOA` Matches `PURE_SWISSTABLE` on 1 Core and Beats It Under Multi-Core L3 Contention:** On an isolated core inside DRAM ($2^{21}$), `hashbrown` maintains speed by enforcing a $7/8$ load cap—doubling its backing allocation to $4{,}194{,}304$ slots ($48.5\%$ effective density) so most queries hit in one 16-byte SIMD control group. Even with $T_1$ pinned at $2{,}097{,}152$ slots ($97\%$ nominal load) and $20.4\%$ overflow (`415,500` keys) under `CHURN = 25,000`, `PURE_RTOA` ties `PURE_SWISSTABLE` on median ($0.076\,\mu\text{s}$) and beats it by **$+10.31\%$ on P99** ($0.174\,\mu\text{s}$ vs. $0.194\,\mu\text{s}$). When 8 workers compete for shared L3 bandwidth (`8/8 PERF`), `PURE_RTOA` (`0.058 µs`), `HYBRID_ELASTIC`, and `HYBRID_FUNNEL` (`0.064 µs`) pull ahead of `PURE_SWISSTABLE` (`0.128 µs`) by **$50.0\%\text{–}54.7\%$**.
 3. **Why `PURE_ROBIN_HOOD` Leads Single-Core Raw Speed at $2^{21}$ (Space vs. Speed Trade-off):** `RobinHoodMap` sizes to $\lceil N / 0.90 \rceil$ rounded up to $4{,}194{,}304$ contiguous slots ($48.5\%$ effective density, $\sim 100\,\text{MB}$ per worker). At $<50\%$ density in a single flat array with zero secondary-tier indirection and backward-shift deletes, most lookups resolve at probe distance $0\text{–}1$ ($0.054\,\mu\text{s}$). This comes at the cost of $2\times$ primary array memory—the exact constraint RTOA's pinned $T_1$ avoids.
 4. **Why Extreme Churn (`CHURN = 25,000`) Increases $T_2$ Spillover:** When `AIMD` holds `w` near $2.39$, $25{,}000$ new churn insertions per batch attempt placement in only $2\text{–}3$ slots of a $97\%$-full `lot`, raising $T_2$ occupancy to $415{,}500$ keys ($20.4\%$) before `hot >= 4` repatriation triggers. Lookups on those spilled keys pay a $T_1$ probe before entering $T_2$, explaining why `HYBRID_ELASTIC` ($0.094\,\mu\text{s}$) trails `PURE_RTOA` ($0.076\,\mu\text{s}$) slightly under peak churn while still beating standalone `opthash` by $>60\%$.
+
+##### 6.5 Empirical Harness Evaluation and Microarchitectural Trade-Offs
+
+When deploying Repatriation Tiered Open Addressing (RTOA) as a dynamic $T_1$ locality harness in front of established single-tier engines ($T_2$ backings such as Google SwissTable or Robin Hood) [1], the system exhibits distinct performance envelopes governed by workload access patterns:
+
+| Operational Regime | Baseline Engine Behavior | Harness Behavior ($T_1 + T_2$) | Microarchitectural Bottleneck / Failure Mode | Harness Mitigation (Section 4.5) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Pareto / Zipf Skew**<br>(80/20 & 85/5 Traffic) | Probe chains scan RAM; SwissTable SIMD buckets spill under load. | **Dominates (46–50 ns Med)**<br>$T_1$ L1 shield absorbs ~85–95% of active lookups. | None; Economic Repatriation keeps $T_2$ load factor under 10–35%. | Maintain active $T_1$ window ($W_{\text{max}} = 16$). |
+| **Extreme Saturation**<br>($\alpha = 0.999$ Load) | Primary clustering causes P99 tail explosions (1,270 ns in SwissTable). | **Suppresses P99 Tail (598–602 ns)**<br>Hybrid Funnel halves worst-case tail spikes. | High churn increases $T_2$ migration rate; requires frequency filtering. | Enforce `PROMOTE_HOT >= 4` threshold. |
+| **Uniform Negative Flood**<br>(30%–75% Missing Keys) | Single-pass SIMD fast-fail (76–184 ns in SwissTable / Robin Hood). | **Regresses (346–374 ns Med)**<br>Non-existent keys scan $T_1$ before $T_2$ fallback. | **Double-Lookup Tax**: 441 crossings per 1k probes incur $T_1$ scan + $T_2$ lookup penalty. | **AIMD Window Collapse** ($W \to 0$) to bypass $T_1$ linear scanning. |
+
+---
+
+#### 6.6 Microarchitectural Analysis of Harness Failure Modes
+
+While RTOA achieves record median speeds under skewed traffic [2], empirical telemetry from high-miss and four-nines saturation gauntlets ($\alpha = 0.9999$) reveals two critical harness friction points:
+
+1. **The Double-Lookup $T_1$ Probing Tax**:
+   Under sustained non-existent key floods (e.g., `SYN_FLOOD` with `MISS_RATIO = 0.75`), an un-adapted $T_1$ search window remains expanded at $W_{\text{max}} = 16$. Because non-existent keys are absent from $T_1$, probes execute up to 16 linear comparisons before crossing into $T_2$. This results in a high crossing rate (`crossingsPer1k: 441.37`), causing $T_1$ to act as an un-filtered latency obstacle rather than an L1 shield.
+
+2. **Standalone Robin Hood Resilience at Four-Nines Saturation**:
+   Under uniform 99.99% load capacity ($\alpha = 0.9999$), standalone Robin Hood achieved a median latency of **198 ns** by leveraging Probe Sequence Length (PSL) displacement sorting to equalize search chain variance. In contrast, an un-adapted RTOA harness registered **374 ns** under the same uniform conditions due to the $T_1$ fallback penalty.
+
+#### 6.7 Architectural Resolution via AIMD Window Collapse
+
+To eliminate the double-lookup tax when harnessing SwissTable or Robin Hood, the RTOA engine incorporates an active feedback loop:
+
+$$\text{If } \text{crossingsPer1k} > 200 \implies W_{k+1} = \lfloor \beta \cdot W_k \rfloor \quad (\beta < 1, \, W \to 0)$$
+
+When missing-key floods occur, the controller triggers a **Multiplicative Decrease**, dropping $W \to 0$. This morphs RTOA into a pure pass-through harness, delegating 100% of probes directly to $T_2$'s native SIMD bitmasks or PSL reordering routines. Once Zipf traffic skews resume, **Additive Increase** expands $W$ back out, re-establishing the 46 ns L1 cache shield.
 
 *(Raw JSON proof artifacts and the Rust/WASM bridge source are archived in [`results/`](https://github.com/kirbyjp/Krapivin-Yao-Hybrid-Hash/tree/main/results) and [`src/`](https://github.com/kirbyjp/Krapivin-Yao-Hybrid-Hash/tree/main/src).)*
 
