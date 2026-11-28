@@ -18,17 +18,28 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
-      - name: Build WASM Module
+      - name: Build WASM Module (SIMD128 Enabled)
+        env:
+          RUSTFLAGS: "-C target-feature=+simd128"
         run: cargo build --target wasm32-unknown-unknown --release
 
-      - name: Convert WASM to Base64
+      - name: Package Base64 & Pre-Wired HTML
         run: |
           mkdir -p dist
           base64 -w 0 target/wasm32-unknown-unknown/release/rtoa_opthash_bridge.wasm > dist/wasm_base64.txt
-          echo "WASM converted to Base64 successfully."
+          python3 - << 'EOF'
+          from pathlib import Path
+          b64 = Path("dist/wasm_base64.txt").read_text(encoding="utf-8").strip()
+          html = Path("hybrid_hash_v0.23.html").read_text(encoding="utf-8")
+          placeholder = "PASTE_YOUR_BASE64_STRING_HERE"
+          if placeholder not in html:
+              raise SystemExit(f"Missing placeholder {placeholder!r} in hybrid_hash_v0.23.html")
+          Path("dist/hybrid_hash_v0.23.html").write_text(html.replace(placeholder, b64, 1), encoding="utf-8")
+          print(f"Packaged dist/wasm_base64.txt ({len(b64)} chars) and dist/hybrid_hash_v0.23.html")
+          EOF
 
-      - name: Upload Base64 Build Artifact
+      - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: opthash-wasm-base64
-          path: dist/wasm_base64.txt
+          path: dist/
