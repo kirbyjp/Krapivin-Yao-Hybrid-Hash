@@ -3,7 +3,7 @@ name: Build WASM & Base64
 on:
   push:
     branches: [ main ]
-  workflow_dispatch: # Allows manual one-click builds from the GitHub UI
+  workflow_dispatch:
 
 jobs:
   build:
@@ -27,7 +27,7 @@ jobs:
       - name: Convert WASM to Base64
         run: |
           mkdir -p dist
-          base64 -w 0 pkg/opthash_rs_bg.wasm > dist/wasm_base64.txt
+          base64 -w 0 pkg/rtoa_opthash_bridge_bg.wasm > dist/wasm_base64.txt
           echo "WASM converted to Base64 successfully."
 
       - name: Upload Base64 Build Artifact
