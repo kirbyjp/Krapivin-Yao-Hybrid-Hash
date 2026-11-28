@@ -7,7 +7,7 @@
 **Repatriatory Tiered Open Addressing (RTOA)** pairs a 64-byte L1 cache-line **Locality Tier ($T_1$)** and real-time **Economic Repatriation** with a constant-time **Stability Tier ($T_2$)** backed by [`opthash-rs`](https://github.com/aaron-ang/opthash-rs) (`ElasticHashMap` / `FunnelHashMap`). In isolated single-core Rust/WASM (`+simd128`) benchmarks at $\alpha = 0.95$ load ($2^{17}$ and $2^{20}$ slots), RTOA cuts median lookup latency by **$58\%\text{–}64\%$** ($134\text{–}208\,\text{ns} \rightarrow 52\text{–}84\,\text{ns}$) and P99 tail latency by **$42\%\text{–}63\%$** over standalone `opthash-rs`.
 
 * **Raw JSON Telemetry:** [`results/`](results/)
-* **Rust/WASM Engine & Browser Harness:** [`src/`](src/) · [`code/`](code/)
+* **Rust/WASM Engine & Browser Harness:** [`src/`](src/) 
 
 ## Quick Start (Offline Browser Harness)
 1. Download the `opthash-wasm-base64` artifact from the latest green **Actions** run and extract `wasm_base64.txt`.
