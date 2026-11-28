@@ -1,0 +1,37 @@
+name: Build WASM & Base64
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch: # Allows manual one-click builds from the GitHub UI
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install wasm-pack
+        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+
+      - name: Build WASM Module
+        run: wasm-pack build --target web --release
+
+      - name: Convert WASM to Base64
+        run: |
+          mkdir -p dist
+          base64 -w 0 pkg/opthash_rs_bg.wasm > dist/wasm_base64.txt
+          echo "WASM converted to Base64 successfully."
+
+      - name: Upload Base64 Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opthash-wasm-base64
+          path: dist/wasm_base64.txt
