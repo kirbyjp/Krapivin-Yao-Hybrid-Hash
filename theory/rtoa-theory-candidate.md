@@ -145,11 +145,22 @@ To isolate algorithmic and memory-hierarchy behavior without JS-to-WASM FFI boun
 
 ---
 
-## 7. Related Work
-* **Theoretical Foundations:** Yao (1985), Krapivin (2025).
-* **Reference Software Implementations:** Ang, A. [`opthash-rs`](https://github.com/aaron-ang/opthash-rs) — Elastic and Funnel open-addressed hash tables in Rust with SIMD control-byte scanning.
-* **Reordering Variants:** Cuckoo Hashing (2001), Robin Hood Hashing (1986).
-* **Cache-Conscious Systems:** CLHT (Cache-Line Hash Table) and Facebook’s Folly F14. These systems demonstrate the critical importance of cache-line alignment in practical hash tables, reinforcing the motivation for RTOA's tiered, hierarchy-aware design.
+## 7. Related Work & System Lineage
+
+* **Theoretical Foundations:**
+  * Yao, A. C. (1985). *Uniform Hashing Is Optimal*, *Journal of the ACM*, 32(3), 687–693. (Established optimality bounds for greedy open addressing without reordering).
+  * Farach-Colton, M., Krapivin, A., & Kuszmaul, W. (2025). *Optimal Bounds for Open Addressing Without Reordering*, `arXiv:2501.02305`. (Introduced Elastic and Funnel Hashing, achieving $O(1)$ amortized expected probe complexity without reordering).
+
+* **Precursor Architecture & Physical Mechanics:**
+  * Kirby, J. [`SVET`](https://github.com/kirbyjp/SVET). (Introduced the physical mechanics of Vacuum defragmentation, Pressure-driven AIMD window scaling, and bounded local memory envelopes).
+  * Kirby, J. [`SVET-Prime-Proofline`](https://github.com/kirbyjp/SVET-Prime-Proofline). (Established the early policy harness, multi-threaded Web Worker swarm telemetry, and browser benchmark architecture through v0.34).
+
+* **Reference Software & Subsystem Engines:**
+  * Ang, A. [`opthash-rs`](https://github.com/aaron-ang/opthash-rs). (Open-source Rust implementations of Elastic and Funnel Hashing with SIMD control-byte scanning, utilized as standalone controls and $T_2$ backing engines in RTOA hybrid benchmarks).
+
+* **Reordering & Cache-Conscious Systems:**
+  * Pagh, R., & Rodler, F. F. (2001). *Cuckoo Hashing*; Celis, P. (1986). *Robin Hood Hashing*. (Alternative reordering schemes).
+  * David, T., Guerraoui, R., & Trigonakis, V. (*CLHT — Cache-Line Hash Table*) & Meta *Folly F14*. (Demonstrate hardware cache-line alignment benefits, reinforcing RTOA's 64-byte $\beta$-window primary tier).
 
 ### Cross-Domain Validation and Application Harness
 The architectural integrity and asynchronous pacing mechanics of RTOA have been validated through real-world deployment in downstream production workloads, most notably the [SVET Prime Proofline Interrogation Engine](https://github.com/kirbyjp/SVET-Prime-Proofline). In this cross-domain implementation, RTOA serves as the primary memory-management and search harness. By isolating high-frequency probe operations from external rendering and interface threads, the system demonstrates that user-space sandboxes can maintain sub-microsecond stability and deterministic memory isolation under absolute high-occupancy saturation ($\alpha = 0.95$).
