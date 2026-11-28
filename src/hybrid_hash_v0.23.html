@@ -124,6 +124,7 @@
         <div class="panel-title">
             <span>JSON Output — Proof Artifact</span>
             <div>
+                <button class="mini-btn" id="copyCompactBtn" onclick="copyCompactJson()" disabled title="Copies a minified summary (~80% fewer tokens) for fast AI/chat sharing.">Copy Compact</button>
                 <button class="mini-btn" id="copyJsonBtn" onclick="copyProofJson()" disabled>Copy JSON</button>
                 <button class="mini-btn" id="dlJsonBtn" onclick="downloadProofJson()" disabled>Download .json</button>
             </div>
@@ -407,7 +408,13 @@
             const result = execMode === "JS_FORMULA"
                 ? await runJsFormulaTrial(msg.task, msg.wid)
                 : await runRustWasmTrial(msg.task, msg.wid);
-            self.postMessage({ type: "DONE", wid: msg.wid, variantIdx: msg.task.variantIdx, result });
+            self.postMessage({
+                type: "DONE",
+                wid: msg.wid,
+                variantIdx: msg.task.variantIdx,
+                trialIdx: msg.task.trialIdx,
+                result
+            });
         } catch (err) {
             self.postMessage({ type: "ERROR", wid: msg.wid, error: err.message });
         }
@@ -422,6 +429,7 @@ let cachedWasmBytes = null;
 let cachedWasmModule = null;
 let threadMode = "PERF";
 let lastProofJson = "";
+let lastCompactJson = "";
 const hwCores = Math.max(1, navigator.hardwareConcurrency || 4);
 
 const DEFAULT_SPEC = {
@@ -589,6 +597,7 @@ async function runPolicyLab() {
     const txt = document.getElementById('progress-text');
 
     btn.disabled = true;
+    document.getElementById('copyCompactBtn').disabled = true;
     document.getElementById('copyJsonBtn').disabled = true;
     document.getElementById('dlJsonBtn').disabled = true;
     tbody.innerHTML = '';
@@ -621,6 +630,7 @@ async function runPolicyLab() {
         for (let t = 0; t < spec.GLOBAL_SETTINGS.TRIALS; t++) {
             tasks.push({
                 variantIdx,
+                trialIdx: t,
                 variant,
                 global: spec.GLOBAL_SETTINGS,
                 trialSeed: spec.GLOBAL_SETTINGS.SEED + t,
@@ -631,7 +641,7 @@ async function runPolicyLab() {
     });
 
     const buckets = spec.VARIANTS.map(() => ({
-        samples: [], totalProbes: 0, totalCross: 0, totalHealed: 0, sumW: 0, sumT2: 0, lastCheck: ""
+        samples: [], totalProbes: 0, totalCross: 0, totalHealed: 0, sumW: 0, sumT2: 0, checksums: []
     }));
 
     const workerCode = document.getElementById('worker-script').textContent;
@@ -685,7 +695,7 @@ async function runPolicyLab() {
                     b.totalHealed += r.healed;
                     b.sumW += r.avgW;
                     b.sumT2 += r.avgT2;
-                    b.lastCheck = r.checksum;
+                    b.checksums[msg.trialIdx] = r.checksum;
 
                     completedTasks++;
                     const pct = (completedTasks / tasks.length) * 100;
@@ -726,6 +736,7 @@ async function runPolicyLab() {
         const std = Math.sqrt(b.samples.reduce((acc, x) => acc + Math.pow(x - mean, 2), 0) / b.samples.length);
         const medMs = b.samples[Math.floor(b.samples.length * 0.5)];
         const p99Ms = b.samples[Math.floor(b.samples.length * 0.99)];
+        const lastCheck = b.checksums[trials - 1] || "";
         const modeLabel = (v.EXEC_MODE || "RUST_WASM").toUpperCase() === "JS_FORMULA"
             ? `JS_FORMULA (${(v.TIER2_ENGINE || "JS_MAP").toUpperCase()})`
             : (v.MODE || "PURE_RTOA").toUpperCase();
@@ -740,8 +751,8 @@ async function runPolicyLab() {
             crossingsPer1k: b.totalProbes > 0 ? +(b.totalCross / (b.totalProbes / 1000)).toFixed(2) : 0,
             avgT2Size: Math.round(b.sumT2 / trials),
             healed: b.totalHealed,
-            checksum: b.lastCheck.slice(-6),
-            fullChecksum: b.lastCheck
+            checksum: lastCheck.slice(-6),
+            fullChecksum: lastCheck
         };
     });
 
@@ -795,13 +806,29 @@ async function runPolicyLab() {
     };
 
     lastProofJson = JSON.stringify(proof, null, 2);
+    lastCompactJson = JSON.stringify({
+        v: "0.23",
+        workers: `${poolSize}/${hwCores} (${threadMode})`,
+        wallSec: +wallSec.toFixed(3),
+        mops: +finalMops.toFixed(3),
+        settings: spec.GLOBAL_SETTINGS,
+        ab: deltas,
+        results: results.map(({ fullChecksum, ...r }) => r)
+    });
     document.getElementById('json-output').value = lastProofJson;
+    document.getElementById('copyCompactBtn').disabled = false;
     document.getElementById('copyJsonBtn').disabled = false;
     document.getElementById('dlJsonBtn').disabled = false;
 
     btn.disabled = false;
     txt.innerText = "7-VARIANT SUITE COMPLETE";
     log(`Finished in ${wallSec.toFixed(2)}s (${finalMops.toFixed(2)} MOps/s). JSON Proof Artifact ready.`);
+}
+
+async function copyCompactJson() {
+    if (!lastCompactJson) return;
+    await navigator.clipboard.writeText(lastCompactJson);
+    log(`Compact JSON copied (${lastCompactJson.length} chars).`);
 }
 
 async function copyProofJson() {
