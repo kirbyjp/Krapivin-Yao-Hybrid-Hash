@@ -110,7 +110,7 @@ Initial single-core power-of-two runs at $2^{17}$ (`131,072` slots, `CHURN = 200
 ### 6.3 `v0.23` 7-Variant Results (Swiss Table & Robin Hood Controls, Post-Tax Reduction)
 To evaluate RTOA against modern industry-standard SIMD open addressing and classical reordering under identical `foldhash` hashing, `v0.23` added **`PURE_SWISSTABLE`** (`hashbrown::HashMap`) and **`PURE_ROBIN_HOOD`** (contiguous Robin Hood hashing with backward-shift deletion) and switched `PURE_RTOA`'s $T_2$ to `hashbrown`.
 
-##### 6.4 Empirical Variant Suitability & Operating Envelope Matrix
+### 6.4 Empirical Variant Suitability & Operating Envelope Matrix
 
 | Engine Variant | Works Nominal? | Does it Exceed? (Peak Workload Strengths) | Microarchitectural Trade-offs / Failure Modes |
 | :--- | :--- | :--- | :--- |
