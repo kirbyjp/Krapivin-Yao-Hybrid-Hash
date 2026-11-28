@@ -123,7 +123,7 @@ impl RobinHoodMap {
 }
 
 // ============================================================
-// PART B: UNIFIED 7-VARIANT BENCHMARK ENGINE (ZERO FFI TAX)
+// PART B: UNIFIED 7-VARIANT BENCHMARK ENGINE (v0.23 + v0.24)
 // ============================================================
 
 enum T2Backend {
@@ -168,8 +168,10 @@ impl T2Backend {
         }
     }
 
+    /// Increments `hot` in T2 and returns Some(hash) at the exact threshold crossing
+    /// so VACUUM never has to scan cold mice in T2.
     #[inline]
-    fn bump_hot(&mut self, key: u32) {
+    fn bump_hot(&mut self, key: u32, promote_hot: u32) -> Option<usize> {
         let entry = match self {
             T2Backend::None | T2Backend::RobinHood(_) => None,
             T2Backend::Swiss(m) => m.get_mut(&key),
@@ -177,9 +179,14 @@ impl T2Backend {
             T2Backend::Funnel(m) => m.get_mut(&key),
         };
         if let Some(packed) = entry {
-            let hot = ((*packed >> 32) as u32).saturating_add(1);
-            *packed = ((hot as u64) << 32) | (*packed & 0xFFFF_FFFF);
+            let old_hot = (*packed >> 32) as u32;
+            let new_hot = old_hot.saturating_add(1);
+            *packed = ((new_hot as u64) << 32) | (*packed & 0xFFFF_FFFF);
+            if old_hot < promote_hot && new_hot >= promote_hot {
+                return Some((*packed & 0xFFFF_FFFF) as usize);
+            }
         }
+        None
     }
 
     #[inline]
@@ -190,34 +197,6 @@ impl T2Backend {
             T2Backend::RobinHood(m) => m.len(),
             T2Backend::Elastic(m) => m.len(),
             T2Backend::Funnel(m) => m.len(),
-        }
-    }
-
-    fn collect_hot(&self, min_hot: u32, out: &mut Vec<(u32, usize)>) {
-        out.clear();
-        match self {
-            T2Backend::None | T2Backend::RobinHood(_) => {}
-            T2Backend::Swiss(m) => {
-                for (&k, &packed) in m.iter() {
-                    if ((packed >> 32) as u32) >= min_hot {
-                        out.push((k, (packed & 0xFFFF_FFFF) as usize));
-                    }
-                }
-            }
-            T2Backend::Elastic(m) => {
-                for (&k, &packed) in m.iter() {
-                    if ((packed >> 32) as u32) >= min_hot {
-                        out.push((k, (packed & 0xFFFF_FFFF) as usize));
-                    }
-                }
-            }
-            T2Backend::Funnel(m) => {
-                for (&k, &packed) in m.iter() {
-                    if ((packed >> 32) as u32) >= min_hot {
-                        out.push((k, (packed & 0xFFFF_FFFF) as usize));
-                    }
-                }
-            }
         }
     }
 }
@@ -234,11 +213,20 @@ pub struct BenchCtx {
     w: usize,
     rng_state: u32,
 
+    // v0.24 Workload & Anti-Mice Controls
+    hot_key_pct: f64,
+    hot_traffic_pct: f64,
+    miss_ratio: f64,
+    cluster_thresh: u32,
+    insert_window: usize, // 0 = use dynamic ctx.w
+    t2_admit_only: bool,
+    promote_hot: u32,
+
     lot: Vec<u32>,
     t2: T2Backend,
     keys: Vec<u32>,
     batch_keys: Vec<u32>,
-    hot_candidates: Vec<(u32, usize)>,
+    promote_queue: Vec<(u32, usize)>,
 
     batch_idx: usize,
     success_count: u32,
@@ -266,8 +254,19 @@ fn next_rand_f64(state: &mut u32) -> f64 {
 }
 
 #[inline(always)]
-fn get_hash_pow2(k: u32, mask: usize) -> usize {
-    if k % 10 == 0 {
+fn is_clustered(k: u32, cluster_thresh: u32) -> bool {
+    if cluster_thresh == 10 {
+        k % 10 == 0
+    } else if cluster_thresh == 0 {
+        false
+    } else {
+        (k % 100) < cluster_thresh
+    }
+}
+
+#[inline(always)]
+fn get_hash_pow2(k: u32, mask: usize, cluster_thresh: u32) -> usize {
+    if is_clustered(k, cluster_thresh) {
         (k % 100) as usize & mask
     } else {
         ((k as u64).wrapping_mul(1337) as usize) & mask
@@ -275,10 +274,10 @@ fn get_hash_pow2(k: u32, mask: usize) -> usize {
 }
 
 #[inline]
-fn get_hash(k: u32, size: usize, mask: usize, is_pow2: bool) -> usize {
+fn get_hash(k: u32, size: usize, mask: usize, is_pow2: bool, cluster_thresh: u32) -> usize {
     if is_pow2 {
-        get_hash_pow2(k, mask)
-    } else if k % 10 == 0 {
+        get_hash_pow2(k, mask, cluster_thresh)
+    } else if is_clustered(k, cluster_thresh) {
         (k % 100) as usize % size
     } else {
         ((k as u64).wrapping_mul(1337) % (size as u64)) as usize
@@ -301,6 +300,30 @@ pub extern "C" fn bench_new(
     seed: u32,
     batch_size: u32,
 ) -> *mut BenchCtx {
+    bench_new_v24(
+        mode, size, load, w_min, w_max, policy_id, seed, batch_size,
+        0.0, 0.0, 0.0, 0.10, 0, 0, 4,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn bench_new_v24(
+    mode: u32,
+    size: u32,
+    load: f64,
+    w_min: u32,
+    w_max: u32,
+    policy_id: u32,
+    seed: u32,
+    batch_size: u32,
+    hot_key_pct: f64,
+    hot_traffic_pct: f64,
+    miss_ratio: f64,
+    cluster_pct: f64,
+    insert_window: u32,
+    t2_admit_only: u32,
+    promote_hot: u32,
+) -> *mut BenchCtx {
     let sz = (size as usize).max(16);
     let is_pow2 = sz.is_power_of_two();
     let mask = if is_pow2 { sz - 1 } else { 0 };
@@ -308,6 +331,10 @@ pub extern "C" fn bench_new(
     let wmin = (w_min as usize).max(1);
     let wmax = (w_max as usize).max(wmin);
     let initial_w = if policy_id == 3 { wmax } else { wmin };
+
+    let cluster_thresh = (cluster_pct.clamp(0.0, 1.0) * 100.0).round() as u32;
+    let ins_w = (insert_window as usize).min(wmax);
+    let prom_hot = promote_hot.max(1);
 
     let t2_init_cap = match mode {
         0 | 1 | 5 | 6 => fill_count.max(64),
@@ -338,11 +365,18 @@ pub extern "C" fn bench_new(
         w_max: wmax,
         w: initial_w,
         rng_state: seed,
+        hot_key_pct: hot_key_pct.clamp(0.0, 1.0),
+        hot_traffic_pct: hot_traffic_pct.clamp(0.0, 1.0),
+        miss_ratio: miss_ratio.clamp(0.0, 1.0),
+        cluster_thresh,
+        insert_window: ins_w,
+        t2_admit_only: t2_admit_only != 0,
+        promote_hot: prom_hot,
         lot,
         t2,
         keys: Vec::with_capacity(fill_count),
         batch_keys: Vec::with_capacity(batch_size as usize),
-        hot_candidates: Vec::new(),
+        promote_queue: Vec::with_capacity(1024),
         batch_idx: 0,
         success_count: 0,
         fail_count: 0,
@@ -359,14 +393,15 @@ pub extern "C" fn bench_new(
         sink: 0,
     });
 
+    let fill_w = if ctx.insert_window > 0 { ctx.insert_window } else { ctx.w };
     for i in 1..=(fill_count as u32) {
         ctx.keys.push(i);
-        let p = get_hash(i, sz, mask, is_pow2);
+        let p = get_hash(i, sz, mask, is_pow2, cluster_thresh);
         if is_pure_mode(mode) {
             ctx.t2.insert(i, p as u64);
         } else {
             let mut placed = false;
-            for s in 0..ctx.w {
+            for s in 0..fill_w {
                 let idx = if is_pow2 { (p + s) & mask } else { (p + s) % sz };
                 if ctx.lot[idx] == 0 {
                     ctx.lot[idx] = i;
@@ -402,20 +437,22 @@ pub unsafe extern "C" fn bench_prepare_batch(
     let sz = ctx.size;
     let mask = ctx.mask;
     let is_pow2 = ctx.is_pow2;
+    let cluster_thresh = ctx.cluster_thresh;
     let klen = ctx.keys.len();
     let base_new = 5_000_000u32.wrapping_add((ctx.batch_idx as u32).wrapping_mul(churn.max(1)));
+    let ins_w = if ctx.insert_window > 0 { ctx.insert_window } else { ctx.w };
 
     for c in 0..churn {
         let idx = (next_rand_f64(&mut ctx.rng_state) * (klen as f64)) as usize;
         let old_k = ctx.keys[idx];
         let new_k = base_new.wrapping_add(c);
-        let p_new = get_hash(new_k, sz, mask, is_pow2);
+        let p_new = get_hash(new_k, sz, mask, is_pow2, cluster_thresh);
 
         if is_pure_mode(ctx.mode) {
             ctx.t2.remove(old_k);
             ctx.t2.insert(new_k, p_new as u64);
         } else {
-            let p_old = get_hash(old_k, sz, mask, is_pow2);
+            let p_old = get_hash(old_k, sz, mask, is_pow2, cluster_thresh);
             for s in 0..ctx.w_max {
                 let slot = if is_pow2 { (p_old + s) & mask } else { (p_old + s) % sz };
                 if ctx.lot[slot] == old_k {
@@ -425,41 +462,82 @@ pub unsafe extern "C" fn bench_prepare_batch(
             }
             ctx.t2.remove(old_k);
 
-            let mut placed = false;
-            for s in 0..ctx.w {
-                let slot = if is_pow2 { (p_new + s) & mask } else { (p_new + s) % sz };
-                if ctx.lot[slot] == 0 {
-                    ctx.lot[slot] = new_k;
-                    placed = true;
-                    break;
-                }
-            }
-            if !placed {
+            if ctx.t2_admit_only {
+                // Quarantine 1-hit churn/mice in T2 until they earn promotion
                 ctx.t2.insert(new_k, p_new as u64);
+            } else {
+                let mut placed = false;
+                for s in 0..ins_w {
+                    let slot = if is_pow2 { (p_new + s) & mask } else { (p_new + s) % sz };
+                    if ctx.lot[slot] == 0 {
+                        ctx.lot[slot] = new_k;
+                        placed = true;
+                        break;
+                    }
+                }
+                if !placed {
+                    ctx.t2.insert(new_k, p_new as u64);
+                }
             }
         }
         ctx.keys[idx] = new_k;
     }
 
-    if vacuum_enabled != 0 && !is_pure_mode(ctx.mode) {
-        ctx.t2.collect_hot(4, &mut ctx.hot_candidates);
-        for &(vk, v_hash) in &ctx.hot_candidates {
-            for s in 0..ctx.w {
+    // Zero-scan O(promoted) Economic Repatriation
+    if vacuum_enabled != 0 && !is_pure_mode(ctx.mode) && !ctx.promote_queue.is_empty() {
+        let mut drained = std::mem::take(&mut ctx.promote_queue);
+        for (vk, v_hash) in drained.drain(..) {
+            if ctx.t2.get(vk).is_none() {
+                continue;
+            }
+            let mut placed = false;
+            for s in 0..ins_w {
                 let slot = if is_pow2 { (v_hash + s) & mask } else { (v_hash + s) % sz };
                 if ctx.lot[slot] == 0 {
                     ctx.lot[slot] = vk;
                     ctx.t2.remove(vk);
                     ctx.healed += 1;
+                    placed = true;
                     break;
                 }
             }
+            if !placed && ctx.promote_queue.len() < 16384 {
+                ctx.promote_queue.push((vk, v_hash));
+            }
         }
+        drained.clear();
+    } else if vacuum_enabled == 0 {
+        ctx.promote_queue.clear();
     }
 
+    // Prepare lookup batch with optional Zipf/Bimodal Hot Skew & DDoS Miss Ratio
     ctx.batch_keys.clear();
+    let use_skew = ctx.hot_key_pct > 0.0 && ctx.hot_traffic_pct > 0.0;
+    let hot_len = if use_skew {
+        ((klen as f64) * ctx.hot_key_pct).round().max(1.0) as usize
+    } else {
+        klen
+    };
+    let hot_len = hot_len.min(klen);
+    let cold_span = klen.saturating_sub(hot_len);
+
     for _ in 0..batch_size {
-        let idx = (next_rand_f64(&mut ctx.rng_state) * (klen as f64)) as usize;
-        ctx.batch_keys.push(ctx.keys[idx]);
+        let key = if ctx.miss_ratio > 0.0 && next_rand_f64(&mut ctx.rng_state) < ctx.miss_ratio {
+            // Guaranteed absent spoofed key (high bit set, disjoint from valid keys)
+            0x8000_0000u32 | ((next_rand_f64(&mut ctx.rng_state) * 1_000_000_000.0) as u32)
+        } else if use_skew && cold_span > 0 {
+            if next_rand_f64(&mut ctx.rng_state) < ctx.hot_traffic_pct {
+                let idx = (next_rand_f64(&mut ctx.rng_state) * (hot_len as f64)) as usize;
+                ctx.keys[idx]
+            } else {
+                let idx = hot_len + ((next_rand_f64(&mut ctx.rng_state) * (cold_span as f64)) as usize);
+                ctx.keys[idx]
+            }
+        } else {
+            let idx = (next_rand_f64(&mut ctx.rng_state) * (klen as f64)) as usize;
+            ctx.keys[idx]
+        };
+        ctx.batch_keys.push(key);
     }
     ctx.batch_idx += 1;
 }
@@ -500,9 +578,11 @@ pub unsafe extern "C" fn bench_run_batch(ptr: *mut BenchCtx) -> u32 {
         let sz = ctx.size;
         let mask = ctx.mask;
         let is_pow2 = ctx.is_pow2;
+        let cluster_thresh = ctx.cluster_thresh;
         let policy_id = ctx.policy_id;
         let w_min = ctx.w_min;
         let w_max = ctx.w_max;
+        let promote_hot = ctx.promote_hot;
 
         let mut w = ctx.w;
         let mut probes = ctx.probes;
@@ -518,10 +598,11 @@ pub unsafe extern "C" fn bench_run_batch(ptr: *mut BenchCtx) -> u32 {
         let batch_keys = &ctx.batch_keys;
         let lot = &ctx.lot;
         let t2 = &mut ctx.t2;
+        let promote_queue = &mut ctx.promote_queue;
 
         if is_pow2 {
             for &k in batch_keys.iter() {
-                let p = get_hash_pow2(k, mask);
+                let p = get_hash_pow2(k, mask, cluster_thresh);
                 let start_line = p >> 4;
                 let mut found = false;
                 let mut depth = 0usize;
@@ -549,7 +630,11 @@ pub unsafe extern "C" fn bench_run_batch(ptr: *mut BenchCtx) -> u32 {
                 } else {
                     fail_count += 1;
                     success_count = 0;
-                    t2.bump_hot(k);
+                    if let Some(h) = t2.bump_hot(k, promote_hot) {
+                        if promote_queue.len() < 16384 {
+                            promote_queue.push((k, h));
+                        }
+                    }
                 }
 
                 w = match policy_id {
@@ -592,7 +677,7 @@ pub unsafe extern "C" fn bench_run_batch(ptr: *mut BenchCtx) -> u32 {
             }
         } else {
             for &k in batch_keys.iter() {
-                let p = get_hash(k, sz, mask, false);
+                let p = get_hash(k, sz, mask, false, cluster_thresh);
                 let start_line = p >> 4;
                 let mut found = false;
                 let mut depth = 0usize;
@@ -620,7 +705,11 @@ pub unsafe extern "C" fn bench_run_batch(ptr: *mut BenchCtx) -> u32 {
                 } else {
                     fail_count += 1;
                     success_count = 0;
-                    t2.bump_hot(k);
+                    if let Some(h) = t2.bump_hot(k, promote_hot) {
+                        if promote_queue.len() < 16384 {
+                            promote_queue.push((k, h));
+                        }
+                    }
                 }
 
                 w = match policy_id {
