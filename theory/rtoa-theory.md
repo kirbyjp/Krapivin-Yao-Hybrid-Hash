@@ -81,20 +81,6 @@ To ensure benchmark comparisons reflect genuine memory-hierarchy mechanics rathe
 
 Empirical telemetry across high-saturation and negative-lookup gauntlets highlights three critical microarchitectural directives required to ensure RTOA dynamically adapts across all operational regimes:
 
-               ┌──────────────────────────────────────────┐
-               │          LIVE TRAFFIC INGESTION          │
-               └────────────────────┬─────────────────────┘
-                                    │
-            ┌───────────────────────┴───────────────────────┐
-            ▼                                               ▼
-  [ Pareto / Access Skew ]                      [ Negative-Lookup DDoS ]
-    (High T1 Hit Ratio)                            (High T1 Miss Ratio)
-            │                                               │
-            ▼                                               ▼
- • AIMD Expands Window (W_max)                  • AIMD Collapses Window (W -> 0)
- • Economic Repatriation Promotes               • Bypasses T1 Probing Tax
- • Hits L1 Cache Line in ~46 ns                 • Delegates 100% to T2 SIMD Bitmasks
-
 #### 1. Active Miss-Ratio AIMD Feedback (Window Collapse)
 * **Problem**: Under uniform negative-lookup floods (high `MISS_RATIO` without access skew), $T_1$ maintains a wide search window ($W_{max} = 16$) [1, 2]. Non-existent key probes scan up to 16 slots in $T_1$ before dropping into $T_2$, creating a two-tier search penalty (122–346 ns vs. SwissTable's 76 ns single-pass SIMD rejection).
 * **Implementation Directive**: Monitor $T_2$ crossings (`crossingsPer1k > 200`) or consecutive $T_1$ misses. When miss rates cross a threshold, trigger a **Multiplicative Decrease** in the AIMD controller to collapse $WINDOW_{MAX} \to 0$.
