@@ -1,15 +1,158 @@
+use foldhash::fast::RandomState as FoldRandomState;
+use hashbrown::HashMap as HbHashMap;
 use opthash::{ElasticHashMap, FunnelHashMap};
-use std::collections::HashMap;
+use std::hash::BuildHasher;
 
 // ============================================================
-// PART A: PURE RUST/WASM 5-VARIANT BENCHMARK ENGINE (ZERO FFI TAX)
+// ROBIN HOOD HASH MAP (foldhash 0.2 + Backward-Shift Delete)
+// ============================================================
+
+#[derive(Clone, Copy)]
+struct RhSlot {
+    key: u32,
+    val: u64,
+    dist: u32, // 0 = empty, >= 1 = (probe_distance + 1)
+}
+
+pub struct RobinHoodMap {
+    slots: Vec<RhSlot>,
+    len: usize,
+    hasher: FoldRandomState,
+}
+
+impl RobinHoodMap {
+    pub fn with_capacity(fill_count: usize) -> Self {
+        // Size to next power-of-two leaving >=5% headroom so 95% load fits without rehash
+        let min_slots = fill_count.saturating_add((fill_count / 19).max(8)).max(16);
+        let cap = min_slots.next_power_of_two();
+        Self {
+            slots: vec![RhSlot { key: 0, val: 0, dist: 0 }; cap],
+            len: 0,
+            hasher: FoldRandomState::default(),
+        }
+    }
+
+    fn grow(&mut self) {
+        let new_cap = (self.slots.len() * 2).max(16);
+        let old_slots = core::mem::replace(
+            &mut self.slots,
+            vec![RhSlot { key: 0, val: 0, dist: 0 }; new_cap],
+        );
+        self.len = 0;
+        for s in old_slots {
+            if s.dist > 0 {
+                self.insert(s.key, s.val);
+            }
+        }
+    }
+
+    #[inline]
+    pub fn insert(&mut self, key: u32, val: u64) {
+        if self.len * 20 >= self.slots.len() * 19 {
+            self.grow();
+        }
+        let mask = self.slots.len() - 1;
+        let mut idx = (self.hasher.hash_one(key) as usize) & mask;
+        let mut cur_key = key;
+        let mut cur_val = val;
+        let mut cur_dist = 1u32;
+
+        loop {
+            let slot = &mut self.slots[idx];
+            if slot.dist == 0 {
+                *slot = RhSlot {
+                    key: cur_key,
+                    val: cur_val,
+                    dist: cur_dist,
+                };
+                self.len += 1;
+                return;
+            }
+            if slot.key == cur_key {
+                slot.val = cur_val;
+                return;
+            }
+            if slot.dist < cur_dist {
+                core::mem::swap(&mut slot.key, &mut cur_key);
+                core::mem::swap(&mut slot.val, &mut cur_val);
+                core::mem::swap(&mut slot.dist, &mut cur_dist);
+            }
+            idx = (idx + 1) & mask;
+            cur_dist += 1;
+        }
+    }
+
+    #[inline]
+    pub fn get(&self, key: u32) -> Option<u64> {
+        let mask = self.slots.len() - 1;
+        let mut idx = (self.hasher.hash_one(key) as usize) & mask;
+        let mut dist = 1u32;
+        loop {
+            let slot = &self.slots[idx];
+            if slot.dist == 0 || slot.dist < dist {
+                return None;
+            }
+            if slot.key == key {
+                return Some(slot.val);
+            }
+            idx = (idx + 1) & mask;
+            dist += 1;
+        }
+    }
+
+    #[inline]
+    pub fn remove(&mut self, key: u32) -> Option<u64> {
+        let mask = self.slots.len() - 1;
+        let mut idx = (self.hasher.hash_one(key) as usize) & mask;
+        let mut dist = 1u32;
+        let removed;
+        loop {
+            let slot = &self.slots[idx];
+            if slot.dist == 0 || slot.dist < dist {
+                return None;
+            }
+            if slot.key == key {
+                removed = slot.val;
+                break;
+            }
+            idx = (idx + 1) & mask;
+            dist += 1;
+        }
+
+        self.len -= 1;
+        loop {
+            let next = (idx + 1) & mask;
+            let next_slot = self.slots[next];
+            if next_slot.dist <= 1 {
+                self.slots[idx].dist = 0;
+                break;
+            }
+            self.slots[idx] = RhSlot {
+                key: next_slot.key,
+                val: next_slot.val,
+                dist: next_slot.dist - 1,
+            };
+            idx = next;
+        }
+        Some(removed)
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+}
+
+// ============================================================
+// PART A: PURE RUST/WASM 7-VARIANT BENCHMARK ENGINE (foldhash)
 // ============================================================
 
 enum T2Backend {
     None,
-    Std(HashMap<u32, u64>),
+    Swiss(HbHashMap<u32, u64>),
     Elastic(ElasticHashMap<u32, u64>),
     Funnel(FunnelHashMap<u32, u64>),
+    RobinHood(RobinHoodMap),
 }
 
 impl T2Backend {
@@ -17,9 +160,10 @@ impl T2Backend {
     fn insert(&mut self, key: u32, packed: u64) {
         match self {
             T2Backend::None => {}
-            T2Backend::Std(m) => { m.insert(key, packed); }
+            T2Backend::Swiss(m) => { m.insert(key, packed); }
             T2Backend::Elastic(m) => { m.insert(key, packed); }
             T2Backend::Funnel(m) => { m.insert(key, packed); }
+            T2Backend::RobinHood(m) => { m.insert(key, packed); }
         }
     }
 
@@ -27,9 +171,10 @@ impl T2Backend {
     fn get(&self, key: u32) -> Option<u64> {
         match self {
             T2Backend::None => None,
-            T2Backend::Std(m) => m.get(&key).copied(),
+            T2Backend::Swiss(m) => m.get(&key).copied(),
             T2Backend::Elastic(m) => m.get(&key).copied(),
             T2Backend::Funnel(m) => m.get(&key).copied(),
+            T2Backend::RobinHood(m) => m.get(key),
         }
     }
 
@@ -37,17 +182,18 @@ impl T2Backend {
     fn remove(&mut self, key: u32) {
         match self {
             T2Backend::None => {}
-            T2Backend::Std(m) => { m.remove(&key); }
+            T2Backend::Swiss(m) => { m.remove(&key); }
             T2Backend::Elastic(m) => { m.remove(&key); }
             T2Backend::Funnel(m) => { m.remove(&key); }
+            T2Backend::RobinHood(m) => { m.remove(key); }
         }
     }
 
     #[inline]
     fn bump_hot(&mut self, key: u32) {
         let entry = match self {
-            T2Backend::None => None,
-            T2Backend::Std(m) => m.get_mut(&key),
+            T2Backend::None | T2Backend::RobinHood(_) => None,
+            T2Backend::Swiss(m) => m.get_mut(&key),
             T2Backend::Elastic(m) => m.get_mut(&key),
             T2Backend::Funnel(m) => m.get_mut(&key),
         };
@@ -61,17 +207,18 @@ impl T2Backend {
     fn len(&self) -> usize {
         match self {
             T2Backend::None => 0,
-            T2Backend::Std(m) => m.len(),
+            T2Backend::Swiss(m) => m.len(),
             T2Backend::Elastic(m) => m.len(),
             T2Backend::Funnel(m) => m.len(),
+            T2Backend::RobinHood(m) => m.len(),
         }
     }
 
     fn collect_hot(&self, min_hot: u32, out: &mut Vec<(u32, usize)>) {
         out.clear();
         match self {
-            T2Backend::None => {}
-            T2Backend::Std(m) => {
+            T2Backend::None | T2Backend::RobinHood(_) => {}
+            T2Backend::Swiss(m) => {
                 for (&k, &packed) in m.iter() {
                     if ((packed >> 32) as u32) >= min_hot {
                         out.push((k, (packed & 0xFFFF_FFFF) as usize));
@@ -97,9 +244,10 @@ impl T2Backend {
 }
 
 pub struct BenchCtx {
-    // Mode: 0=PURE_ELASTIC, 1=PURE_FUNNEL, 2=PURE_RTOA, 3=HYBRID_ELASTIC, 4=HYBRID_FUNNEL
+    // Mode:
+    // 0 = PURE_ELASTIC, 1 = PURE_FUNNEL, 2 = PURE_RTOA (T1 + hashbrown foldhash),
+    // 3 = HYBRID_ELASTIC, 4 = HYBRID_FUNNEL, 5 = PURE_SWISSTABLE, 6 = PURE_ROBIN_HOOD
     mode: u32,
-    // Policy: 0=AIMD, 1=AVG_DEPTH, 2=VACUUM_PRESSURE, 3=FIXED
     policy_id: u32,
     size: usize,
     fill_count: usize,
@@ -150,11 +298,9 @@ fn get_hash(k: u32, size: usize) -> usize {
 
 #[inline]
 fn is_pure_mode(mode: u32) -> bool {
-    mode == 0 || mode == 1
+    matches!(mode, 0 | 1 | 5 | 6)
 }
 
-/// mode: 0=PURE_ELASTIC, 1=PURE_FUNNEL, 2=PURE_RTOA, 3=HYBRID_ELASTIC, 4=HYBRID_FUNNEL
-/// policy_id: 0=AIMD, 1=AVG_DEPTH, 2=VACUUM_PRESSURE, 3=FIXED
 #[no_mangle]
 pub extern "C" fn bench_new(
     mode: u32,
@@ -172,18 +318,21 @@ pub extern "C" fn bench_new(
     let wmax = (w_max as usize).max(wmin);
     let initial_w = if policy_id == 3 { wmax } else { wmin };
 
-    let t2_init_cap = match mode {
-        0 | 1 => fill_count.max(64),
-        _ => (fill_count / 4).max(64),
+    let t2_init_cap = if is_pure_mode(mode) {
+        fill_count.max(64)
+    } else {
+        (fill_count / 4).max(64)
     };
 
     let t2 = match mode {
         0 => T2Backend::Elastic(ElasticHashMap::with_capacity(t2_init_cap)),
         1 => T2Backend::Funnel(FunnelHashMap::with_capacity(t2_init_cap)),
-        2 => T2Backend::Std(HashMap::with_capacity(t2_init_cap)),
+        2 => T2Backend::Swiss(HbHashMap::with_capacity(t2_init_cap)),
         3 => T2Backend::Elastic(ElasticHashMap::with_capacity(t2_init_cap)),
         4 => T2Backend::Funnel(FunnelHashMap::with_capacity(t2_init_cap)),
-        _ => T2Backend::Std(HashMap::with_capacity(t2_init_cap)),
+        5 => T2Backend::Swiss(HbHashMap::with_capacity(t2_init_cap)),
+        6 => T2Backend::RobinHood(RobinHoodMap::with_capacity(t2_init_cap)),
+        _ => T2Backend::Swiss(HbHashMap::with_capacity(t2_init_cap)),
     };
 
     let lot = if is_pure_mode(mode) {
@@ -222,7 +371,6 @@ pub extern "C" fn bench_new(
         sink: 0,
     });
 
-    // Initial Fill
     for i in 1..=(fill_count as u32) {
         ctx.keys.push(i);
         let p = get_hash(i, sz);
@@ -254,8 +402,6 @@ pub unsafe extern "C" fn bench_free(ptr: *mut BenchCtx) {
     }
 }
 
-/// Runs Churn + once-per-batch Vacuum Repatriation + generates batch lookup keys
-/// completely OUTSIDE the timed lookup loop.
 #[no_mangle]
 pub unsafe extern "C" fn bench_prepare_batch(
     ptr: *mut BenchCtx,
@@ -271,7 +417,6 @@ pub unsafe extern "C" fn bench_prepare_batch(
     let klen = ctx.keys.len();
     let base_new = 5_000_000u32.wrapping_add((ctx.batch_idx as u32).wrapping_mul(churn.max(1)));
 
-    // 1. Churn
     for c in 0..churn {
         let idx = (next_rand_f64(&mut ctx.rng_state) * (klen as f64)) as usize;
         let old_k = ctx.keys[idx];
@@ -308,7 +453,6 @@ pub unsafe extern "C" fn bench_prepare_batch(
         ctx.keys[idx] = new_k;
     }
 
-    // 2. Economic Repatriation (Vacuum) — once per batch, never in Pure modes
     if vacuum_enabled != 0 && !is_pure_mode(ctx.mode) {
         ctx.t2.collect_hot(4, &mut ctx.hot_candidates);
         for &(vk, v_hash) in &ctx.hot_candidates {
@@ -324,7 +468,6 @@ pub unsafe extern "C" fn bench_prepare_batch(
         }
     }
 
-    // 3. Prepare random lookup keys for the timed batch
     ctx.batch_keys.clear();
     for _ in 0..batch_size {
         let idx = (next_rand_f64(&mut ctx.rng_state) * (klen as f64)) as usize;
@@ -333,7 +476,6 @@ pub unsafe extern "C" fn bench_prepare_batch(
     ctx.batch_idx += 1;
 }
 
-/// Executes the entire timed batch inside Rust/WASM in one call.
 #[no_mangle]
 pub unsafe extern "C" fn bench_run_batch(ptr: *mut BenchCtx) -> u32 {
     if ptr.is_null() {
@@ -402,33 +544,9 @@ pub unsafe extern "C" fn bench_run_batch(ptr: *mut BenchCtx) -> u32 {
             };
 
             let next_w: isize = match ctx.policy_id {
-                // 0: AIMD
-                0 => {
-                    if success {
-                        ctx.w as isize - 1
-                    } else {
-                        ctx.w as isize + 1
-                    }
-                }
-                // 1: AVG_DEPTH
-                1 => {
-                    if (depth as f64) <= avg_depth * 1.5 {
-                        ctx.w as isize - 1
-                    } else {
-                        ctx.w as isize + 2
-                    }
-                }
-                // 2: VACUUM_PRESSURE
-                2 => {
-                    if vacuum > 0.05 {
-                        ctx.w as isize + 2
-                    } else if success {
-                        ctx.w as isize - 1
-                    } else {
-                        ctx.w as isize
-                    }
-                }
-                // 3: FIXED
+                0 => if success { ctx.w as isize - 1 } else { ctx.w as isize + 1 },
+                1 => if (depth as f64) <= avg_depth * 1.5 { ctx.w as isize - 1 } else { ctx.w as isize + 2 },
+                2 => if vacuum > 0.05 { ctx.w as isize + 2 } else if success { ctx.w as isize - 1 } else { ctx.w as isize },
                 _ => ctx.w as isize,
             };
 
@@ -500,7 +618,7 @@ pub unsafe extern "C" fn bench_sink(ptr: *mut BenchCtx) -> u32 {
 }
 
 // ============================================================
-// PART B: JS_FORMULA TIER-2 BRIDGE (FOR CUSTOM JS FORMULAS)
+// PART B: JS_FORMULA TIER-2 BRIDGE (BACKWARDS COMPATIBLE)
 // ============================================================
 
 enum BridgeBackend {
