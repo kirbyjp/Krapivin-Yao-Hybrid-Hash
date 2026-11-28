@@ -77,6 +77,39 @@ To ensure benchmark comparisons reflect genuine memory-hierarchy mechanics rathe
 2. **ALU/FPU Isolation:** Computing an unused `f64` average-depth ratio inside `AIMD` mode previously forced integer-to-float conversions on every lookup. Restricting `avg_depth` evaluation exclusively to the `AVG_DEPTH` policy keeps the `AIMD` hot path purely in the integer ALU.
 3. **Register Hoisting:** Hoisting probe counters, window state, and checksum accumulators into WASM local variables during each timed batch prevents repeated linear-memory load/store stalls—cutting median RTOA lookup latency by **$\sim 32\%\text{–}36\%$** (`90–96 ns` $\rightarrow$ `58–64 ns` in 8-worker `PERF`) while leaving `avgWindow`, `crossingsPer1k`, `avgT2Size`, `healed`, and 64-bit `checksum` **bit-for-bit invariant**.
 
+##### 4.5 Production Directives for Adaptive Engine Optimization
+
+Empirical telemetry across high-saturation and negative-lookup gauntlets highlights three critical microarchitectural directives required to ensure RTOA dynamically adapts across all operational regimes:
+
+               ┌──────────────────────────────────────────┐
+               │          LIVE TRAFFIC INGESTION          │
+               └────────────────────┬─────────────────────┘
+                                    │
+            ┌───────────────────────┴───────────────────────┐
+            ▼                                               ▼
+  [ Pareto / Access Skew ]                      [ Negative-Lookup DDoS ]
+    (High T1 Hit Ratio)                            (High T1 Miss Ratio)
+            │                                               │
+            ▼                                               ▼
+ • AIMD Expands Window (W_max)                  • AIMD Collapses Window (W -> 0)
+ • Economic Repatriation Promotes               • Bypasses T1 Probing Tax
+ • Hits L1 Cache Line in ~46 ns                 • Delegates 100% to T2 SIMD Bitmasks
+
+#### 1. Active Miss-Ratio AIMD Feedback (Window Collapse)
+* **Problem**: Under uniform negative-lookup floods (high `MISS_RATIO` without access skew), $T_1$ maintains a wide search window ($W_{max} = 16$) [1, 2]. Non-existent key probes scan up to 16 slots in $T_1$ before dropping into $T_2$, creating a two-tier search penalty (122–346 ns vs. SwissTable's 76 ns single-pass SIMD rejection).
+* **Implementation Directive**: Monitor $T_2$ crossings (`crossingsPer1k > 200`) or consecutive $T_1$ misses. When miss rates cross a threshold, trigger a **Multiplicative Decrease** in the AIMD controller to collapse $WINDOW_{MAX} \to 0$.
+* **Result**: Instantly morphs RTOA into pure SwissTable SIMD pass-through mode during DDoS attacks, eliminating $T_1$ probing overhead. When $T_1$ hit ratios recover, execute Additive Increase to expand $WINDOW$ back out to capture Zipf access skews.
+
+#### 2. $T_1$ Control-Byte Fingerprinting (H2 SIMD Filtering)
+* **Problem**: Unfiltered $T_1$ linear probes execute full key comparisons across cache lines during missing queries.
+* **Implementation Directive**: Store 1-byte hash fingerprints ($H_2$) or 7-bit metadata control bytes directly inside the 64-byte $T_1$ cache line [3, 4].
+* **Result**: Enables $T_1$ to perform 1-cycle SIMD fast-fail checks on non-existent keys inside L1, eliminating multi-slot linear probe overhead prior to $T_2$ fallback.
+
+#### 3. Frequency-Filtered Promotion (`PROMOTE_HOT`)
+* **Problem**: Transient single-pass queries or churn noise can prematurely trigger promotion into $T_1$, evicting established hot "elephant" keys.
+* **Implementation Directive**: Enforce a frequency filter or hit counter threshold (`PROMOTE_HOT >= 4`) before $T_2$ entries earn promotion into $T_1$ vacancies [1].
+* **Result**: Ensures $T_1$ cache lines remain saturated strictly with high-frequency Zipf/Pareto entries, insulating the L1 locality tier against transient churn.
+
 ---
 
 ## 5. Complexity and Claims
