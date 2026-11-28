@@ -83,8 +83,8 @@ Empirical telemetry across high-saturation and negative-lookup gauntlets highlig
 
 | Traffic Regime | Metric / Trigger | AIMD Controller Action | Engine Mechanism | Microarchitectural Impact |
 | :--- | :--- | :--- | :--- | :--- |
-| **Pareto / Access Skew**<br>*(High $T_1$ Hit Ratio)* | Dominant hits in $T_1$; low $T_2$ crossing rate | **Additive Increase**<br>(Expands window to $W_{\text{max}}$) | Economic Repatriation promotes high-frequency keys into 64-byte $T_1$ L1 cache lines. | **~46 ns** median L1 hit latency (#1 speed floor) |
-| **Negative-Lookup DDoS**<br>*(High $T_1$ Miss Ratio)* | $T_2$ crossings $> 200$ per 1k probes; high query miss rate | **Multiplicative Decrease**<br>(Collapses window to $W \to 0$) | Bypasses $T_1$ linear scan tax entirely; delegates 100% of probes to $T_2$ SIMD control-byte bitmasks. | **~76–184 ns** single-pass SIMD fast-fail (matches SwissTable) |
+| **Pareto / Access Skew**<br>*(High $$T_1$$ Hit Ratio)* | Dominant hits in $$T_1$$; low $$T_2$$ crossing rate | **Additive Increase**<br>(Expands window to $$W_{\text{max}}$$) | Economic Repatriation promotes high-frequency keys into 64-byte $$T_1$$ L1 cache lines. | **~46 ns** median L1 hit latency (#1 speed floor) |
+| **Negative-Lookup DDoS**<br>*(High $$T_1$$ Miss Ratio)* | $$T_2$$ crossings $> 200$ per 1k probes; high query miss rate | **Multiplicative Decrease**<br>(Collapses window to $$W \to 0$$) | Bypasses $$T_1$$ linear scan tax entirely; delegates 100% of probes to $$T_2$$ SIMD control-byte bitmasks. | **~76–184 ns** single-pass SIMD fast-fail (matches SwissTable) |
 
 #### 1. Active Miss-Ratio AIMD Feedback (Window Collapse)
 * **Problem**: Under uniform negative-lookup floods (high `MISS_RATIO` without access skew), $T_1$ maintains a wide search window ($W_{max} = 16$) [1, 2]. Non-existent key probes scan up to 16 slots in $T_1$ before dropping into $T_2$, creating a two-tier search penalty (122–346 ns vs. SwissTable's 76 ns single-pass SIMD rejection).
