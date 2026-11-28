@@ -22,9 +22,9 @@ We present **Repatriatory Tiered Open Addressing (RTOA)**, a dynamic migration m
 ---
 
 ## 2. Model Boundaries and Theoretical Positioning
-RTOA is a generalization of tiered open addressing that relaxes the "No Reordering" constraint. While Krapivin establishes the absolute theoretical floor ($O(1)$ search under uniform access costs) for static tables, RTOA turns that floor into a **Stability Tier ($T_2$)** while using a bounded L1 **Locality Tier ($T_1$, $\beta = 64$ bytes)** to absorb $\sim 85\%\text{–}87\%$ of active entries locally and prevent churn-induced "Swiss-cheese" locality erosion.
+RTOA is a generalization of tiered open addressing that relaxes the "No Reordering" constraint.
 
-**Model Distinction:** RTOA does not attempt to improve the asymptotic lower bounds for static open addressing; instead, it achieves a lower physical latency floor by operating in a strictly more expressive model class that permits controlled post-insertion movement. While Krapivin establishes the absolute performance floor for static tables, RTOA utilizes that floor as a **Stability Tier ($T_2$)** while leveraging reordering to achieve higher physical performance in the **Locality Tier ($T_1$)**.
+**Model Distinction:** RTOA does not attempt to improve the asymptotic lower bounds for static open addressing; instead, it achieves a lower physical latency floor by operating in a strictly more expressive model class that permits controlled post-insertion movement. While Krapivin (2025) establishes the absolute theoretical floor ($O(1)$ search under uniform access costs) for static tables, RTOA turns that floor into a **Stability Tier ($T_2$)** while using a bounded L1 **Locality Tier ($T_1$, $\beta = 64$ bytes)** to absorb $\sim 85\%\text{–}87\%$ of active entries locally and prevent churn-induced "Swiss-cheese" locality erosion.
 
 ---
 
@@ -67,7 +67,7 @@ Standard open-addressed tables often accumulate entropy (disorder) over time. In
 Single-core Rust/WASM telemetry confirms that under a sustained $\alpha = 0.95$ saturation load with continuous churn, the table's convergence path is governed by its adaptive window controller (`AIMD`). By constraining the active search envelope ($2.18 \le \bar{\omega} \le 2.37$ slots inside a 64-byte L1 line), the feedback loop stabilizes system variance ($\text{StdDev} \le 0.0309\,\mu\text{s}$), limits cache-line crossings to $4.93$–$18.22$ per $1{,}000$ probes, and suppresses tail-latency spikes ($\text{P99} \le 0.160\,\mu\text{s}$ across both $2^{17}$ and $2^{20}$ capacities).
 
 ### 4.4 Structural Register Allocation and Integer Purity
-To eliminate microarchitectural friction under non-uniform memory costs, RTOA enforces strict integer purity across its core operational loops as implemented within the [Krapivin-Yao Hybrid Hash Repository](https://github.com/kirbyjp/Krapivin-Yao-Hybrid-Hash). State matrices, bucket pointers, and active tracking windows are structurally constrained to primitive contiguous integer arrays (`u32` / `Int32Array`).
+To eliminate microarchitectural friction under non-uniform memory costs, RTOA enforces strict integer purity across its core operational loops as implemented within the [Krapivin-Yao Hybrid Hash Repository](https://github.com/kirbyjp/Krapivin-Yao-Hybrid-Hash) ([`src/`](https://github.com/kirbyjp/Krapivin-Yao-Hybrid-Hash/tree/main/src)). State matrices, bucket pointers, and active tracking windows are structurally constrained to primitive contiguous integer arrays (`u32` / `Int32Array`).
 
 This design choice provides two distinct performance advantages:
 1. **ALU/FPU Isolation:** By avoiding mixed-type arithmetic and floating-point conversions on probe paths, execution remains within the Integer Arithmetic Logic Unit (ALU), eliminating register-swapping overhead and pipeline stalls.
@@ -96,6 +96,8 @@ To isolate algorithmic and memory-hierarchy behavior without JS-to-WASM FFI boun
 * **RTOA Modes (`PURE_RTOA`, `HYBRID_ELASTIC`, `HYBRID_FUNNEL`):** Place RTOA's contiguous $T_1$ window ($\omega \in [2, 16]$, bounded to a 64-byte L1 line, `AIMD` policy) in front of a $T_2$ backend: Rust `std::collections::HashMap` (`hashbrown`) for `PURE_RTOA`, `opthash::ElasticHashMap` for `HYBRID_ELASTIC`, and `opthash::FunnelHashMap` for `HYBRID_FUNNEL`.
 * **Workload & Precision:** Saturation $\alpha = 0.95$, $30$ independent trials per variant, `BATCH_SIZE = 50,000` ($2\,\text{ns}$ timer quantization resolution), `STEADY_OPS = 2,500,000` per trial, steady-state churn with once-per-batch Economic Repatriation (`VACUUM`), and $10\%$ adversarial key clustering in $T_1$ (`k % 10 == 0 -> k % 100`).
 * **Methodological Note:** $T_1$ (`lot`) uses direct multiplicative slot hashing while standalone `opthash-rs` uses its default `foldhash` mixer; every variant verifies exact functional equivalence via a 64-bit cumulative lookup checksum.
+
+* **Software Engine Attribution:** Standalone Elastic and Funnel control baselines, as well as $T_2$ overflow storage for hybrid variants, utilize Aaron Ang's open-source [`opthash-rs`](https://github.com/aaron-ang/opthash-rs) Rust implementation compiled to 128-bit SIMD WebAssembly.
 
 ---
 
@@ -139,14 +141,15 @@ To isolate algorithmic and memory-hierarchy behavior without JS-to-WASM FFI boun
 3. **Suppresses P99 Tail Latency Under DRAM Scale:** At $996{,}147$ active keys ($2^{20}$), RTOA absorbs $\sim 86.8\%$ of active keys in $T_1$ (shrinking $T_2$ spillover from $996{,}147$ down to $131{,}383$ entries) and holds cache-line crossings to **$4.93$ per $1{,}000$ probes**, cutting P99 tail latency by **$58.4\%$ to $62.6\%$**.
 4. **Controlled Experimental Isolation:** `PURE_RTOA`, `HYBRID_ELASTIC`, and `HYBRID_FUNNEL` exhibit identical `Avg Window` ($2.37$ at $2^{17}$; $2.18$ at $2^{20}$) and `X-ing/1k` ($18.22$; $4.93$), verifying that $T_1$ geometry is held strictly constant while isolating $T_2$ performance.
 
-*(Raw JSON proof artifacts for these single-core runs are archived in the repository's `results/` directory.)*
+*(Raw JSON proof artifacts and the Rust/WASM bridge source are archived in [`results/`](https://github.com/kirbyjp/Krapivin-Yao-Hybrid-Hash/tree/main/results) and [`src/`](https://github.com/kirbyjp/Krapivin-Yao-Hybrid-Hash/tree/main/src).)*
 
 ---
 
 ## 7. Related Work
-*   **Theoretical Foundations:** Yao (1985), Krapivin (2025).
-*   **Reordering Variants:** Cuckoo Hashing (2001), Robin Hood Hashing (1986).
-*   **Cache-Conscious Systems:** CLHT (Cache-Line Hash Table) and Facebook’s Folly F14. These systems demonstrate the critical importance of cache-line alignment in practical hash tables, reinforcing the motivation for RTOA's tiered, hierarchy-aware design.
+* **Theoretical Foundations:** Yao (1985), Krapivin (2025).
+* **Reference Software Implementations:** Ang, A. [`opthash-rs`](https://github.com/aaron-ang/opthash-rs) — Elastic and Funnel open-addressed hash tables in Rust with SIMD control-byte scanning.
+* **Reordering Variants:** Cuckoo Hashing (2001), Robin Hood Hashing (1986).
+* **Cache-Conscious Systems:** CLHT (Cache-Line Hash Table) and Facebook’s Folly F14. These systems demonstrate the critical importance of cache-line alignment in practical hash tables, reinforcing the motivation for RTOA's tiered, hierarchy-aware design.
 
 ### Cross-Domain Validation and Application Harness
 The architectural integrity and asynchronous pacing mechanics of RTOA have been validated through real-world deployment in downstream production workloads, most notably the [SVET Prime Proofline Interrogation Engine](https://github.com/kirbyjp/SVET-Prime-Proofline). In this cross-domain implementation, RTOA serves as the primary memory-management and search harness. By isolating high-frequency probe operations from external rendering and interface threads, the system demonstrates that user-space sandboxes can maintain sub-microsecond stability and deterministic memory isolation under absolute high-occupancy saturation ($\alpha = 0.95$).
