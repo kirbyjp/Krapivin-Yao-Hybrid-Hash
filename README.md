@@ -7,12 +7,10 @@
 **Repatriatory Tiered Open Addressing (RTOA)** pairs a 64-byte L1 cache-line **Locality Tier ($T_1$)** and real-time **Economic Repatriation** with a constant-time **Stability Tier ($T_2$)** backed by [`opthash-rs`](https://github.com/aaron-ang/opthash-rs) (`ElasticHashMap` / `FunnelHashMap`). In isolated single-core Rust/WASM (`+simd128`) benchmarks at $\alpha = 0.95$ load ($2^{17}$ and $2^{20}$ slots), RTOA cuts median lookup latency by **$58\%\text{–}64\%$** ($134\text{–}208\,\text{ns} \rightarrow 52\text{–}84\,\text{ns}$) and P99 tail latency by **$42\%\text{–}63\%$** over standalone `opthash-rs`.
 
 * **Raw JSON Telemetry:** [`results/`](results/)
-* **Rust/WASM Engine & Browser Harness:** [`src/`](src/) 
+* **Rust/WASM Engine & Browser Harness:** [`src/`](src/)
 
-## Quick Start (Offline Browser Harness)
-1. Download the `opthash-wasm-base64` artifact from the latest green **Actions** run and extract `wasm_base64.txt`.
-2. Paste its string into `OPTHASH_WASM_BASE64` inside `code/hybrid_hash_v0.22.html` and open the file in your browser.
-3. Select **`⚙ Expert` → `1`** worker for clean single-core timing and click **Ignite 5-Variant Suite**.
+## Run Offline
+Download or open [`src/hybrid_hash_v0.22.html`](src/hybrid_hash_v0.22.html) directly in any modern browser—the compiled `+simd128` WASM engine is already embedded, requiring no web server, toolchain, or edits. *(To rebuild the WASM payload after modifying `src/lib.rs`, grab `wasm_base64.txt` from the latest green **Actions** artifact.)*
 
 ## Acknowledgements & Prior Work
 * **Theory:** Yao, A. C. (1985), *Uniform Hashing Is Optimal*; Farach-Colton, M., Krapivin, A., & Kuszmaul, W. (2025), *Optimal Bounds for Open Addressing Without Reordering* ([`arXiv:2501.02305`](https://arxiv.org/abs/2501.02305)).
