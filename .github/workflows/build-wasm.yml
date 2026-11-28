@@ -30,12 +30,16 @@ jobs:
           python3 - << 'EOF'
           from pathlib import Path
           b64 = Path("dist/wasm_base64.txt").read_text(encoding="utf-8").strip()
-          html = Path("hybrid_hash_v0.23.html").read_text(encoding="utf-8")
+          candidates = [Path("code/hybrid_hash_v0.23.html"), Path("hybrid_hash_v0.23.html")]
+          src = next((p for p in candidates if p.exists()), None)
+          if src is None:
+              raise SystemExit("hybrid_hash_v0.23.html not found in code/ or repo root")
+          html = src.read_text(encoding="utf-8")
           placeholder = "PASTE_YOUR_BASE64_STRING_HERE"
           if placeholder not in html:
-              raise SystemExit(f"Missing placeholder {placeholder!r} in hybrid_hash_v0.23.html")
+              raise SystemExit(f"Missing placeholder {placeholder!r} in {src}")
           Path("dist/hybrid_hash_v0.23.html").write_text(html.replace(placeholder, b64, 1), encoding="utf-8")
-          print(f"Packaged dist/wasm_base64.txt ({len(b64)} chars) and dist/hybrid_hash_v0.23.html")
+          print(f"Packaged dist/wasm_base64.txt ({len(b64)} chars) and dist/hybrid_hash_v0.23.html from {src}")
           EOF
 
       - name: Upload Build Artifacts
