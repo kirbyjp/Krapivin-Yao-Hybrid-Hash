@@ -83,7 +83,7 @@ Empirical telemetry across high-saturation and negative-lookup gauntlets highlig
 
 | Traffic Regime | Metric / Trigger | AIMD Controller Action | Engine Mechanism | Microarchitectural Impact |
 | :--- | :--- | :--- | :--- | :--- |
-| **Pareto / Access Skew**<br>*(High $$T_1$$ Hit Ratio)* | Dominant hits in $$T_1$$; low $$T_2$$ crossing rate | **Additive Increase**<br>(Expands window to $$W_{\text{max}}$$) | Economic Repatriation promotes high-frequency keys into 64-byte $$T_1$$ L1 cache lines. | **~46 ns** median L1 hit latency (#1 speed floor) |
+| **Pareto / Access Skew**<br>(High $$T_1$$ Hit Ratio) | Dominant hits in $$T_1$$; low $$T_2$$ crossing rate | **Additive Increase**<br>(Expands window to $$W_{\text{max}}$$) | Economic Repatriation promotes high-frequency keys into 64-byte $$T_1$$ L1 cache lines. | **~46 ns** median L1 hit latency (#1 speed floor) |
 | **Negative-Lookup DDoS**<br>*(High $$T_1$$ Miss Ratio)* | $$T_2$$ crossings $> 200$ per 1k probes; high query miss rate | **Multiplicative Decrease**<br>(Collapses window to $$W \to 0$$) | Bypasses $$T_1$$ linear scan tax entirely; delegates 100% of probes to $$T_2$$ SIMD control-byte bitmasks. | **~76–184 ns** single-pass SIMD fast-fail (matches SwissTable) |
 
 #### 1. Active Miss-Ratio AIMD Feedback (Window Collapse)
