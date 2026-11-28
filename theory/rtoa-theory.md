@@ -110,6 +110,18 @@ Initial single-core power-of-two runs at $2^{17}$ (`131,072` slots, `CHURN = 200
 ### 6.3 `v0.23` 7-Variant Results (Swiss Table & Robin Hood Controls, Post-Tax Reduction)
 To evaluate RTOA against modern industry-standard SIMD open addressing and classical reordering under identical `foldhash` hashing, `v0.23` added **`PURE_SWISSTABLE`** (`hashbrown::HashMap`) and **`PURE_ROBIN_HOOD`** (contiguous Robin Hood hashing with backward-shift deletion) and switched `PURE_RTOA`'s $T_2$ to `hashbrown`.
 
+##### 6.4 Empirical Variant Suitability & Operating Envelope Matrix
+
+| Engine Variant | Works Nominal? | Does it Exceed? (Peak Workload Strengths) | Microarchitectural Trade-offs / Failure Modes |
+| :--- | :--- | :--- | :--- |
+| **`PURE_ELASTIC`** *(opthash Control)* | **Yes** — Constant-time O(1) bounds without reordering. | **No** — Higher physical latency floor across all gauntlets. | Accumulates memory entropy over time; lacks L1 cache-line compaction. |
+| **`PURE_FUNNEL`** *(opthash Control)* | **Yes** — Baseline control for funnel probe sequences. | **No** — Outperformed by SIMD SwissTable and Robin Hood. | Lacks SIMD bitmask filtering and dynamic cache-line promotion. |
+| **`PURE_SWISSTABLE`** *(hashbrown + foldhash)* | **Yes** — Industry standard 16-slot SIMD control-byte architecture. | **Yes (in Uniform Negative DDoS)** — Rejects non-existent keys in a single pass (76 ns) without 2-tier overhead. | Severe P99 tail degradation under 99.9% load saturation (up to 664 ns P99) as SIMD buckets spill across RAM cache boundaries. |
+| **`PURE_ROBIN_HOOD`** *(foldhash Reordering)* | **Yes** — Minimizes probe-count variance via element displacement. | **Yes (in Uniform Low-Churn Workloads)** — Fast median lookups (54–74 ns) under balanced traffic. | Vulnerable to P99 tail latency spikes under heavy churn and access skews (up to 1,572 ns P99) due to displacement cascades. |
+| **`PURE_RTOA`** *(L1 64B + hashbrown T2)* | **Yes** — O(1) search guarantees backed by T2 overflow stability. | **Yes (DOMINATES in Zipf Skew & 99.9% Saturation)** — Reached **46 ns median latency (#1 overall)** and **376 ns P99 tail** at 99.9% load by keeping T2 occupancy under 10%. | Requires AIMD window collapse (W → 0) during uniform negative DDoS floods to eliminate 2-tier search penalty. |
+| **`HYBRID_ELASTIC`** *(L1 64B + Elastic T2)* | **Yes** — Pairs L1 cache shield with Elastic Hashing stability tier. | **Moderately** — 12–59% speedups over standalone `PURE_ELASTIC`. | Bound by Elastic T2's baseline latency floor on raw nanosecond speed. |
+| **`HYBRID_FUNNEL`** *(L1 64B + Funnel T2)* | **Yes** — Combines T1 cache-line promotion with Funnel T2 overflow. | **Yes (DOMINATES in Tail Latency Control)** — Achieved **#1 lowest P99 tail spike (114 ns)** under 99.9% memory saturation. | Median latency (54 ns) slightly behind `PURE_RTOA` (46 ns). |
+
 #### Run A: Multi-Core L3 Contention (`8/8 PERF`, $2^{17} = 131{,}072$ slots, $\alpha = 0.95$, `CHURN = 200`, `checksum = 181245`)
 
 | Variant Label | Median (µs) | P99 (µs) | StdDev | Avg Window | X-ing/1k* | Avg $T_2$ Size | Healed |
