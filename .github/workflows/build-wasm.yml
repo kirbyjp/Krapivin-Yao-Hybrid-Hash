@@ -18,16 +18,13 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
-
       - name: Build WASM Module
-        run: wasm-pack build --target web --release
+        run: cargo build --target wasm32-unknown-unknown --release
 
       - name: Convert WASM to Base64
         run: |
           mkdir -p dist
-          base64 -w 0 pkg/rtoa_opthash_bridge_bg.wasm > dist/wasm_base64.txt
+          base64 -w 0 target/wasm32-unknown-unknown/release/rtoa_opthash_bridge.wasm > dist/wasm_base64.txt
           echo "WASM converted to Base64 successfully."
 
       - name: Upload Base64 Build Artifact
