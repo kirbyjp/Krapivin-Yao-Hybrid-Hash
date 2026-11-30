@@ -151,7 +151,7 @@ impl T2Backend {
         match self {
             T2Backend::None => {}
             T2Backend::Swiss(m) => { m.remove(&key); }
-            T2Backend::RobinHood(m) => { m.remove(&key); }
+            T2Backend::RobinHood(m) => { m.remove(key); }
             T2Backend::Elastic(m) => { m.remove(&key); }
             T2Backend::Funnel(m) => { m.remove(&key); }
         }
