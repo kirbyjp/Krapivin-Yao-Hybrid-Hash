@@ -594,27 +594,28 @@ pub extern "C" fn bench_new_v25(
         sink: 0,
     });
 
-    let fill_w = if ctx.insert_window > 0 { ctx.insert_window } else { ctx.w.max(8).min(wmax) };
+let c_ref: &mut BenchCtx = &mut *ctx;
+    let fill_w = if c_ref.insert_window > 0 { c_ref.insert_window } else { c_ref.w.max(8).min(wmax) };
     for i in 1..=(fill_count as u32) {
-        ctx.keys.push(i);
+        c_ref.keys.push(i);
         if is_pure_mode(mode) {
             let p = get_hash(i, sz, mask, is_pow2, cluster_thresh);
-            ctx.t2.insert(i, p as u64);
-        } else if let Some(ref mut cas) = ctx.cascade {
-            cascade_push_down(cas, &mut ctx.t2, 1, i, 0, fill_w, cluster_thresh);
+            c_ref.t2.insert(i, p as u64);
+        } else if let Some(ref mut cas) = c_ref.cascade {
+            cascade_push_down(cas, &mut c_ref.t2, 1, i, 0, fill_w, cluster_thresh);
         } else {
             let p = get_hash(i, sz, mask, is_pow2, cluster_thresh);
             let mut placed = false;
             for s in 0..fill_w {
                 let idx = if is_pow2 { (p + s) & mask } else { (p + s) % sz };
-                if ctx.lot[idx] == 0 {
-                    ctx.lot[idx] = i;
+                if c_ref.lot[idx] == 0 {
+                    c_ref.lot[idx] = i;
                     placed = true;
                     break;
                 }
             }
             if !placed {
-                ctx.t2.insert(i, p as u64);
+                c_ref.t2.insert(i, p as u64);
             }
         }
     }
@@ -772,11 +773,11 @@ pub unsafe extern "C" fn bench_prepare_batch(
     // Prepare lookup batch
     ctx.batch_keys.clear();
     let use_skew = ctx.hot_key_pct > 0.0 && ctx.hot_traffic_pct > 0.0;
-    let hot_len = if use_skew {
+let hot_len = (if use_skew {
         ((klen as f64) * ctx.hot_key_pct).round().max(1.0) as usize
     } else {
         klen
-    }.min(klen);
+    }).min(klen);
     let cold_span = klen.saturating_sub(hot_len);
 
     for _ in 0..batch_size {
